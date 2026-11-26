@@ -1,0 +1,342 @@
+import React, { useEffect, useState } from 'react';
+import {
+  Alert,
+  Keyboard,
+  Modal,
+  Platform,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  TextInput,
+  View,
+  useWindowDimensions,
+} from 'react-native';
+import { Feather } from '@expo/vector-icons';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { Note, deleteNote, saveNote } from '@/db/habits';
+import { colors } from '@/theme/colors';
+import { fonts } from '@/theme/fonts';
+
+const NOTE_SWATCHES = ['', colors.pink, colors.green, colors.blue, colors.yellow, colors.purple];
+
+type NoteSheetModalProps = {
+  visible: boolean;
+  note: Note | null;
+  onClose: () => void;
+  onSaved: () => Promise<void> | void;
+};
+
+export function NoteSheetModal({ visible, note, onClose, onSaved }: NoteSheetModalProps) {
+  const insets = useSafeAreaInsets();
+  const { height: screenHeight } = useWindowDimensions();
+  const [title, setTitle] = useState('');
+  const [body, setBody] = useState('');
+  const [accent, setAccent] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [keyboardHeight, setKeyboardHeight] = useState(0);
+
+  useEffect(() => {
+    if (!visible) {
+      setKeyboardHeight(0);
+      return;
+    }
+    setTitle(note?.title ?? '');
+    setBody(note?.body ?? '');
+    setAccent(note?.color ?? '');
+    setBusy(false);
+
+    const showEvent = Platform.OS === 'ios' ? 'keyboardWillShow' : 'keyboardDidShow';
+    const hideEvent = Platform.OS === 'ios' ? 'keyboardWillHide' : 'keyboardDidHide';
+    const showSub = Keyboard.addListener(showEvent, (event) => {
+      setKeyboardHeight(event.endCoordinates?.height ?? 0);
+    });
+    const hideSub = Keyboard.addListener(hideEvent, () => {
+      setKeyboardHeight(0);
+    });
+
+    return () => {
+      showSub.remove();
+      hideSub.remove();
+    };
+  }, [visible, note]);
+
+  const handleSave = async () => {
+    if (!body.trim()) {
+      Alert.alert('Write a note', 'Add a motivation or short note before saving.');
+      return;
+    }
+    setBusy(true);
+    try {
+      await saveNote({ title, body, color: accent }, note?.id);
+      await onSaved();
+      onClose();
+    } catch (cause) {
+      Alert.alert('Could not save note', String(cause));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleDelete = () => {
+    if (!note) return;
+    Alert.alert('Delete note?', 'This note will be removed from your home screen.', [
+      { text: 'Cancel', style: 'cancel' },
+      {
+        text: 'Delete',
+        style: 'destructive',
+        onPress: async () => {
+          setBusy(true);
+          try {
+            await deleteNote(note.id);
+            await onSaved();
+            onClose();
+          } catch (cause) {
+            Alert.alert('Could not delete note', String(cause));
+          } finally {
+            setBusy(false);
+          }
+        },
+      },
+    ]);
+  };
+
+  const preferredHeight = Math.max(400, Math.min(540, Math.round(screenHeight * 0.58)));
+  const maxHeightAboveKeyboard = Math.max(280, screenHeight - keyboardHeight - insets.top - 16);
+  const sheetHeight = Math.min(preferredHeight, maxHeightAboveKeyboard);
+
+  return (
+    <Modal
+      visible={visible}
+      transparent
+      statusBarTranslucent
+      animationType="slide"
+      onRequestClose={onClose}
+    >
+      <View style={[styles.backdrop, { paddingBottom: keyboardHeight }]}>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Close note editor"
+          onPress={onClose}
+          style={StyleSheet.absoluteFill}
+        />
+        <View
+          style={[
+            styles.sheet,
+            {
+              height: sheetHeight,
+              paddingBottom: keyboardHeight > 0 ? 14 : Math.max(insets.bottom + 16, 22),
+            },
+          ]}
+        >
+          <View style={styles.handle} />
+          <View style={styles.header}>
+            <Text style={styles.headerTitle}>{note ? 'Edit note' : 'New note'}</Text>
+            <View style={styles.headerActions}>
+              {note ? (
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel="Delete note"
+                  disabled={busy}
+                  onPress={handleDelete}
+                  style={({ pressed }) => [styles.iconButton, pressed && styles.pressed]}
+                >
+                  <Feather name="trash-2" size={17} color="#ff6577" />
+                </Pressable>
+              ) : null}
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Close"
+                onPress={onClose}
+                style={({ pressed }) => [styles.iconButton, pressed && styles.pressed]}
+              >
+                <Feather name="x" size={18} color="#dddddd" />
+              </Pressable>
+            </View>
+          </View>
+
+          <ScrollView
+            style={styles.formScroll}
+            contentContainerStyle={styles.formContent}
+            keyboardShouldPersistTaps="handled"
+            showsVerticalScrollIndicator={false}
+          >
+            <TextInput
+              value={title}
+              onChangeText={setTitle}
+              placeholder="Title (optional, e.g. Motivation)"
+              placeholderTextColor="#737378"
+              style={styles.titleInput}
+              returnKeyType="next"
+            />
+
+            <TextInput
+              value={body}
+              onChangeText={setBody}
+              placeholder="Write a small note or motivation…"
+              placeholderTextColor="#737378"
+              multiline
+              textAlignVertical="top"
+              style={styles.bodyInput}
+            />
+          </ScrollView>
+
+          <View style={styles.footer}>
+            <View style={styles.swatches}>
+              {NOTE_SWATCHES.map((swatch) => {
+                const selected = accent === swatch;
+                return (
+                  <Pressable
+                    key={swatch || 'neutral'}
+                    accessibilityRole="button"
+                    accessibilityLabel={swatch ? `Select ${swatch} note tint` : 'Select neutral note tint'}
+                    accessibilityState={{ selected }}
+                    onPress={() => setAccent(swatch)}
+                    style={[
+                      styles.swatch,
+                      {
+                        backgroundColor: swatch || '#2c2c30',
+                        borderColor: selected ? '#ffffff' : 'rgba(255, 255, 255, 0.14)',
+                      },
+                    ]}
+                  />
+                );
+              })}
+            </View>
+
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={busy ? 'Saving note' : 'Save note'}
+              disabled={busy}
+              onPress={() => void handleSave()}
+              style={({ pressed }) => [styles.saveButton, pressed && styles.pressed, busy && styles.disabled]}
+            >
+              <Text style={styles.saveButtonText}>{busy ? 'Saving…' : 'Save'}</Text>
+            </Pressable>
+          </View>
+        </View>
+      </View>
+    </Modal>
+  );
+}
+
+const styles = StyleSheet.create({
+  backdrop: {
+    flex: 1,
+    justifyContent: 'flex-end',
+    backgroundColor: 'rgba(0, 0, 0, 0.62)',
+  },
+  sheet: {
+    width: '100%',
+    backgroundColor: '#141416',
+    borderTopLeftRadius: 28,
+    borderTopRightRadius: 28,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderBottomWidth: 0,
+    borderColor: 'rgba(255, 255, 255, 0.12)',
+    paddingHorizontal: 20,
+    paddingTop: 10,
+    gap: 12,
+    boxShadow: '0 -12px 40px rgba(0, 0, 0, 0.65)',
+  },
+  handle: {
+    alignSelf: 'center',
+    width: 38,
+    height: 4,
+    borderRadius: 2,
+    backgroundColor: 'rgba(255, 255, 255, 0.2)',
+    marginBottom: 2,
+  },
+  header: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+  headerTitle: {
+    color: '#ffffff',
+    fontSize: 19,
+    fontFamily: fonts.bold,
+  },
+  headerActions: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  iconButton: {
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    backgroundColor: '#232326',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  formScroll: {
+    flex: 1,
+  },
+  formContent: {
+    flexGrow: 1,
+    gap: 12,
+  },
+  titleInput: {
+    color: '#f5f5f5',
+    fontSize: 15,
+    fontFamily: fonts.semibold,
+    backgroundColor: '#1d1d20',
+    borderRadius: 15,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: 'rgba(255, 255, 255, 0.08)',
+    paddingHorizontal: 14,
+    paddingVertical: 12,
+  },
+  bodyInput: {
+    flex: 1,
+    minHeight: 120,
+    color: '#f5f5f5',
+    fontSize: 15,
+    lineHeight: 22,
+    fontFamily: fonts.regular,
+    backgroundColor: '#1d1d20',
+    borderRadius: 18,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: 'rgba(255, 255, 255, 0.08)',
+    paddingHorizontal: 14,
+    paddingVertical: 12,
+  },
+  footer: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 12,
+    paddingTop: 2,
+  },
+  swatches: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 9,
+  },
+  swatch: {
+    width: 24,
+    height: 24,
+    borderRadius: 12,
+    borderWidth: 1.5,
+  },
+  saveButton: {
+    height: 42,
+    paddingHorizontal: 22,
+    borderRadius: 999,
+    backgroundColor: '#ffffff',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  saveButtonText: {
+    color: '#111111',
+    fontSize: 14,
+    fontFamily: fonts.bold,
+  },
+  pressed: {
+    opacity: 0.74,
+  },
+  disabled: {
+    opacity: 0.5,
+  },
+});

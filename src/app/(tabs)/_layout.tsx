@@ -1,5 +1,56 @@
 import { Tabs } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
+import { FloatingTabBar } from '@/components/floating-tab-bar';
 import { colors } from '@/theme/colors';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
-export default function TabsLayout(){const insets=useSafeAreaInsets();return <Tabs screenOptions={{headerShown:false,tabBarShowLabel:false,tabBarStyle:{position:'absolute',left:18,right:18,bottom:Math.max(insets.bottom,12),height:62,borderRadius:32,backgroundColor:'rgba(28,28,28,0.92)',borderTopWidth:0,boxShadow:'0 3px 16px rgba(0,0,0,0.48)'},tabBarItemStyle:{borderRadius:24,margin:5},tabBarActiveBackgroundColor:'#3a3a3a',tabBarActiveTintColor:'#fff',tabBarInactiveTintColor:colors.muted}}><Tabs.Screen name="index" options={{title:'Journal',tabBarIcon:({color,size})=><Ionicons name="book-outline" color={String(color)} size={size}/>}}/><Tabs.Screen name="habits" options={{title:'Habits',tabBarIcon:({color,size})=><Ionicons name="grid-outline" color={String(color)} size={size}/>}}/><Tabs.Screen name="analysis" options={{title:'Analysis',tabBarIcon:({color,size})=><Ionicons name="stats-chart-outline" color={String(color)} size={size}/>}}/><Tabs.Screen name="settings" options={{title:'Settings',tabBarIcon:({color,size})=><Ionicons name="settings-outline" color={String(color)} size={size}/>}}/></Tabs>}
+
+export default function TabsLayout() {
+  return (
+    <Tabs
+      tabBar={(props) => <FloatingTabBar {...props} />}
+      screenOptions={{
+        headerShown: false,
+        tabBarShowLabel: false,
+        tabBarActiveBackgroundColor: '#3a3a3a',
+        tabBarActiveTintColor: '#ffffff',
+        tabBarInactiveTintColor: colors.muted,
+      }}
+    >
+      <Tabs.Screen
+        name="index"
+        options={{
+          title: 'Home',
+          tabBarIcon: ({ color, size }) => (
+            <Ionicons name="home" color={String(color)} size={size} />
+          ),
+        }}
+      />
+      <Tabs.Screen
+        name="habits"
+        options={{
+          title: 'Habits',
+          tabBarIcon: ({ color, size }) => (
+            <Ionicons name="grid" color={String(color)} size={size} />
+          ),
+        }}
+      />
+      <Tabs.Screen
+        name="analysis"
+        options={{
+          title: 'Analysis',
+          tabBarIcon: ({ color, size }) => (
+            <Ionicons name="stats-chart" color={String(color)} size={size} />
+          ),
+        }}
+      />
+      <Tabs.Screen
+        name="settings"
+        options={{
+          title: 'Settings',
+          tabBarIcon: ({ color, size }) => (
+            <Ionicons name="settings" color={String(color)} size={size} />
+          ),
+        }}
+      />
+    </Tabs>
+  );
+}

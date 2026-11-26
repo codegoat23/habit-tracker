@@ -1,79 +1,553 @@
 import React, { useCallback, useMemo, useState } from 'react';
-import { ActivityIndicator, Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
-import { Feather } from '@expo/vector-icons';
+import {
+  Modal,
+  Pressable,
+  RefreshControl,
+  ScrollView,
+  StyleSheet,
+  Text,
+  View,
+  useWindowDimensions,
+} from 'react-native';
+import { Feather, Ionicons } from '@expo/vector-icons';
+import { Image } from 'expo-image';
 import { router, useFocusEffect } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { Habit, CheckIn, listHabits, listCheckIns } from '@/db/habits';
+import { HabitCard, rgbaFor } from '@/components/habit-card';
+import { NoteSheetModal } from '@/components/note-sheet-modal';
+import { DEFAULT_MASCOT_ID, DEFAULT_USER_NAME, getMascot } from '@/constants/mascots';
+import { CheckIn, Habit, Note, getSetting, listCheckIns, listHabits, listNotes } from '@/db/habits';
 import { colors } from '@/theme/colors';
+import { fonts } from '@/theme/fonts';
 
-function monthDate(offset: number) { const now = new Date(); return new Date(now.getFullYear(), now.getMonth() + offset, 1); }
-function dateKey(date: Date) { return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`; }
+type GridItem =
+  | { kind: 'habit'; key: string; habit: Habit; estimatedHeight: number }
+  | { kind: 'note'; key: string; note: Note; estimatedHeight: number };
+
+function dateKey(date: Date) {
+  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
+}
+
+function computeStreak(dates: string[]) {
+  const uniqueDays = new Set(dates);
+  if (uniqueDays.size === 0) return 0;
+  const cursor = new Date();
+  cursor.setHours(12, 0, 0, 0);
+  if (!uniqueDays.has(dateKey(cursor))) cursor.setDate(cursor.getDate() - 1);
+  let streak = 0;
+  while (uniqueDays.has(dateKey(cursor))) {
+    streak += 1;
+    cursor.setDate(cursor.getDate() - 1);
+  }
+  return streak;
+}
+
+function estimateTextUnits(text: string) {
+  let units = 0;
+  for (const char of text) {
+    if (char === ' ') units += 0.32;
+    else if ('IJL1|!.,'.includes(char)) units += 0.36;
+    else if ('MW'.includes(char)) units += 0.9;
+    else units += 0.68;
+  }
+  return Math.max(2.2, units);
+}
+
+function estimateNoteHeight(note: Note) {
+  const explicitLines = note.body.split('\n');
+  const wrappedLines = explicitLines.reduce((sum, line) => sum + Math.max(1, Math.ceil(line.length / 20)), 0);
+  return 34 + (note.title ? 24 : 0) + wrappedLines * 19;
+}
 
 export default function Home() {
   const insets = useSafeAreaInsets();
+  const { width: screenWidth } = useWindowDimensions();
+  const [userName, setUserName] = useState(DEFAULT_USER_NAME);
+  const [mascotId, setMascotId] = useState(DEFAULT_MASCOT_ID);
   const [habits, setHabits] = useState<Habit[]>([]);
   const [logs, setLogs] = useState<CheckIn[]>([]);
-  const [monthOffset, setMonthOffset] = useState(0);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState('');
-  const load = async () => {
-    try {
-      setError('');
-      const [nextHabits, nextLogs] = await Promise.all([listHabits(), listCheckIns()]);
-      setHabits(nextHabits);
-      setLogs(nextLogs);
-    } catch (cause) {
-      setError(cause instanceof Error ? cause.message : String(cause));
-    } finally {
-      setLoading(false);
-    }
-  };
-  useFocusEffect(useCallback(() => { void load(); }, []));
+  const [notes, setNotes] = useState<Note[]>([]);
+  const [refreshing, setRefreshing] = useState(false);
+  const [menuWidth, setMenuWidth] = useState(42);
+  const [streakWidth, setStreakWidth] = useState(68);
+  const [addMenuOpen, setAddMenuOpen] = useState(false);
+  const [noteModalOpen, setNoteModalOpen] = useState(false);
+  const [editingNote, setEditingNote] = useState<Note | null>(null);
 
-  const month = monthDate(monthOffset);
-  const monthKey = `${month.getFullYear()}-${String(month.getMonth() + 1).padStart(2, '0')}`;
-  const monthLogs = useMemo(() => logs.filter((log) => log.date.startsWith(monthKey)), [logs, monthKey]);
-  const completedToday = logs.filter((log) => log.date === dateKey(new Date())).length;
+  const load = useCallback(async (showSpinner = false) => {
+    if (showSpinner) setRefreshing(true);
+    try {
+      const [storedName, storedMascot, activeHabits, checkIns, storedNotes] = await Promise.all([
+        getSetting('userName', DEFAULT_USER_NAME),
+        getSetting('mascot', DEFAULT_MASCOT_ID),
+        listHabits(),
+        listCheckIns(),
+        listNotes(),
+      ]);
+      setUserName(storedName.trim() || DEFAULT_USER_NAME);
+      setMascotId(storedMascot || DEFAULT_MASCOT_ID);
+      setHabits(activeHabits);
+      setLogs(checkIns);
+      setNotes(storedNotes);
+    } catch {
+      // Keep current state if local storage read fails transiently.
+    } finally {
+      if (showSpinner) setRefreshing(false);
+    }
+  }, []);
+
+  useFocusEffect(useCallback(() => { void load(); }, [load]));
+
+  const streak = computeStreak(logs.map((log) => log.date));
+  const mascot = getMascot(mascotId);
+  const mascotSize = Math.min(256, Math.round(screenWidth * 0.62));
+  const displayName = userName.toUpperCase();
+  const topBarInnerWidth = Math.max(200, screenWidth - 36);
+  const nameSlotWidth = Math.max(136, topBarInnerWidth - menuWidth - streakWidth - 16);
+  const maxNameFontSize = Math.min(84, Math.round(nameSlotWidth * 0.38));
+  const nameFontSize = Math.max(26, Math.min(maxNameFontSize, Math.floor(nameSlotWidth / estimateTextUnits(displayName))));
+  const twoColumns = screenWidth >= 355;
+  const fabBottom = Math.max(insets.bottom, 12) + 76;
+
+  const gridColumns = useMemo(() => {
+    const items: GridItem[] = [
+      ...habits.map((habit) => ({
+        kind: 'habit' as const,
+        key: `habit-${habit.id}`,
+        habit,
+        estimatedHeight: 112,
+      })),
+      ...notes.map((note) => ({
+        kind: 'note' as const,
+        key: `note-${note.id}`,
+        note,
+        estimatedHeight: estimateNoteHeight(note),
+      })),
+    ];
+
+    if (!twoColumns) {
+      return { left: items, right: [] as GridItem[] };
+    }
+
+    const left: GridItem[] = [];
+    const right: GridItem[] = [];
+    let leftHeight = 0;
+    let rightHeight = 0;
+
+    for (const item of items) {
+      if (leftHeight <= rightHeight) {
+        left.push(item);
+        leftHeight += item.estimatedHeight + 12;
+      } else {
+        right.push(item);
+        rightHeight += item.estimatedHeight + 12;
+      }
+    }
+
+    return { left, right };
+  }, [habits, notes, twoColumns]);
+
+  const openNewNote = () => {
+    setAddMenuOpen(false);
+    setEditingNote(null);
+    setNoteModalOpen(true);
+  };
+
+  const openEditNote = (note: Note) => {
+    setEditingNote(note);
+    setNoteModalOpen(true);
+  };
+
+  const openNewHabit = () => {
+    setAddMenuOpen(false);
+    router.push('/habit/new');
+  };
+
+  const renderGridItem = (item: GridItem) => {
+    if (item.kind === 'habit') {
+      return (
+        <HabitCard
+          key={item.key}
+          habit={item.habit}
+          logs={logs}
+          onChanged={() => load()}
+          showHeatmap={false}
+          width="100%"
+        />
+      );
+    }
+
+    const { note } = item;
+    const hasAccent = /^#[\da-f]{6}$/i.test(note.color);
+
+    return (
+      <Pressable
+        key={item.key}
+        accessibilityRole="button"
+        accessibilityLabel={note.title ? `Edit note ${note.title}` : 'Edit note'}
+        onPress={() => openEditNote(note)}
+        style={({ pressed }) => [
+          styles.noteCard,
+          hasAccent
+            ? {
+                borderColor: rgbaFor(note.color, 0.24),
+                backgroundImage: `linear-gradient(180deg, ${rgbaFor(note.color, 0.05)} 0%, ${rgbaFor(note.color, 0.14)} 100%)`,
+              }
+            : null,
+          pressed && styles.pressed,
+        ]}
+      >
+        {note.title ? (
+          <View style={styles.noteTitleRow}>
+            <View style={[styles.noteDot, { backgroundColor: hasAccent ? note.color : 'rgba(255, 255, 255, 0.55)' }]} />
+            <Text numberOfLines={1} style={styles.noteTitle}>{note.title}</Text>
+          </View>
+        ) : null}
+        <Text style={styles.noteBody}>{note.body}</Text>
+      </Pressable>
+    );
+  };
+
+  const hasCards = habits.length > 0 || notes.length > 0;
 
   return (
     <View style={styles.screen}>
-      <ScrollView style={styles.screen} contentContainerStyle={[styles.content, { paddingTop: Math.max(insets.top + 8, 26), paddingBottom: Math.max(insets.bottom + 116, 134) }]} refreshControl={<RefreshControl refreshing={loading} onRefresh={load} tintColor={colors.pink} />}>
-        <View style={styles.header}>
-          <Pressable accessibilityRole="button" accessibilityLabel="Previous month" onPress={() => setMonthOffset((offset) => offset - 1)} style={styles.monthArrow}><Feather name="chevron-left" size={19} color="#aaa" /></Pressable>
-          <View style={styles.monthHeading}><Text style={styles.monthName}>{month.toLocaleDateString(undefined, { month: 'long' })}</Text><Text style={styles.monthYear}>{month.getFullYear()}</Text></View>
-          <View style={styles.headerRight}><View style={styles.todayBadge}><Feather name="check" size={11} color="#fff" /><Text style={styles.todayCount}>{completedToday}</Text></View><Pressable accessibilityRole="button" accessibilityLabel="Next month" disabled={monthOffset === 0} onPress={() => setMonthOffset((offset) => Math.min(0, offset + 1))} style={[styles.monthArrow, monthOffset === 0 && styles.disabled]}><Feather name="chevron-right" size={19} color="#aaa" /></Pressable></View>
+      <ScrollView
+        style={styles.screen}
+        contentContainerStyle={[
+          styles.content,
+          {
+            paddingTop: Math.max(insets.top + 10, 22),
+            paddingBottom: Math.max(insets.bottom + 148, 166),
+          },
+        ]}
+        refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => void load(true)} tintColor={colors.green} />}
+        showsVerticalScrollIndicator={false}
+      >
+        <View style={styles.topBar}>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Open menu"
+            onLayout={(event) => setMenuWidth(Math.round(event.nativeEvent.layout.width))}
+            onPress={() => router.navigate('/(tabs)/settings')}
+            style={({ pressed }) => [styles.menuButton, pressed && styles.pressed]}
+          >
+            <Feather name="menu" size={19} color="#f5f5f5" />
+          </Pressable>
+
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={`Current streak ${streak} ${streak === 1 ? 'day' : 'days'}`}
+            onLayout={(event) => setStreakWidth(Math.round(event.nativeEvent.layout.width))}
+            onPress={() => router.navigate('/(tabs)/analysis')}
+            style={({ pressed }) => [styles.streakButton, pressed && styles.pressed]}
+          >
+            <Ionicons name="flame" size={17} color="#f5f5f5" />
+            <Text style={styles.streakCount}>{streak}</Text>
+          </Pressable>
         </View>
 
-        <View style={styles.summaryRow}><View><Text style={styles.eyebrow}>YOUR JOURNAL</Text><Text style={styles.summaryText}>{monthLogs.length} {monthLogs.length === 1 ? 'check-in' : 'check-ins'} this month</Text></View><Text style={styles.activeHabits}>{habits.length} {habits.length === 1 ? 'habit' : 'habits'}</Text></View>
-
-        {loading && logs.length === 0 ? <View style={styles.state}><ActivityIndicator color={colors.pink} /><Text style={styles.stateText}>Loading your journal…</Text></View> : error ? (
-          <View style={styles.emptyCard}><Text style={styles.emptyTitle}>Couldn’t load your journal</Text><Text style={styles.stateText}>{error}</Text><Pressable onPress={() => void load()} style={styles.retry}><Text style={styles.retryText}>Try again</Text></Pressable></View>
-        ) : monthLogs.length === 0 ? (
-          <View style={styles.emptyCard}><View style={styles.emptyIcon}><Feather name="book-open" size={20} color={colors.pink} /></View><Text style={styles.emptyTitle}>{monthOffset === 0 ? 'A fresh page' : 'No check-ins this month'}</Text><Text style={styles.stateText}>Your habit check-ins will show up here, one day at a time.</Text></View>
-        ) : (
-          <View style={styles.entries}>
-            {monthLogs.map((log) => {
-              const habit = habits.find((item) => item.id === log.habit_id) ?? null;
-              const date = new Date(`${log.date}T12:00:00`);
-              const time = new Date(log.completed_at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
-              return (
-                <Pressable key={log.id} accessibilityRole="button" accessibilityLabel={`Edit ${habit?.title ?? 'habit'} check-in on ${log.date}`} onPress={() => router.push(`/checkin/edit/${log.id}`)} style={[styles.entryCard, { borderLeftColor: habit?.color ?? colors.pink }]}>
-                  <View style={styles.entryTop}><View style={styles.entryDate}><Text style={styles.weekday}>{date.toLocaleDateString(undefined, { weekday: 'short' })}</Text><Text style={styles.dayNumber}>{date.getDate()}</Text></View><View style={styles.entryBody}><View style={styles.entryTitleRow}><Text numberOfLines={1} style={styles.entryTitle}>{habit?.title ?? 'Habit'}</Text><Text style={styles.entryTime}>{time}</Text></View>{!!habit?.description && <Text numberOfLines={2} style={styles.entryDescription}>{habit.description}</Text>}<View style={styles.entryFooter}><View style={styles.checkBadge}><Feather name="check" size={10} color={habit?.color ?? colors.pink} /><Text style={[styles.checkBadgeText, { color: habit?.color ?? colors.pink }]}>Completed</Text></View><View style={[styles.habitColor, { backgroundColor: habit?.color ?? colors.pink }]} /></View></View></View>
-                </Pressable>
-              );
-            })}
+        <View style={styles.hero}>
+          <View style={[styles.nameWrap, { width: nameSlotWidth }]}>
+            <Text
+              style={[
+                styles.userName,
+                {
+                  fontSize: nameFontSize,
+                  lineHeight: Math.round(nameFontSize * 1.05),
+                },
+              ]}
+              numberOfLines={1}
+              adjustsFontSizeToFit
+              minimumFontScale={0.45}
+            >
+              {displayName}
+            </Text>
           </View>
-        )}
+          <Text style={styles.greeting}>how is your day going?</Text>
+          <View style={styles.mascotWrap}>
+            <Image
+              source={mascot.source}
+              contentFit="contain"
+              accessibilityLabel={`${mascot.label} mascot`}
+              style={{ width: mascotSize, height: mascotSize }}
+            />
+          </View>
+        </View>
+
+        <View style={styles.cardsSection}>
+          {!hasCards ? (
+            <View style={styles.emptyCard}>
+              <Text style={styles.emptyTitle}>Nothing here yet</Text>
+              <Text style={styles.emptyText}>Tap + to add a habit to check in on or a small motivation note.</Text>
+            </View>
+          ) : twoColumns ? (
+            <View style={styles.masonryRow}>
+              <View style={styles.masonryColumn}>{gridColumns.left.map(renderGridItem)}</View>
+              <View style={styles.masonryColumn}>{gridColumns.right.map(renderGridItem)}</View>
+            </View>
+          ) : (
+            <View style={styles.masonryColumn}>{gridColumns.left.map(renderGridItem)}</View>
+          )}
+        </View>
       </ScrollView>
-      <Pressable accessibilityRole="button" accessibilityLabel="Add a habit" onPress={() => router.push('/habit/new')} style={[styles.addButton, { bottom: Math.max(insets.bottom, 12) + 76 }]}><Feather name="plus" size={24} color="#080808" /></Pressable>
+
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel="Add habit or note"
+        accessibilityState={{ expanded: addMenuOpen }}
+        onPress={() => setAddMenuOpen((open) => !open)}
+        style={({ pressed }) => [styles.addButton, { bottom: fabBottom }, pressed && styles.pressed]}
+      >
+        <Feather name={addMenuOpen ? 'x' : 'plus'} size={24} color="#111111" />
+      </Pressable>
+
+      <Modal
+        visible={addMenuOpen}
+        transparent
+        statusBarTranslucent
+        animationType="fade"
+        onRequestClose={() => setAddMenuOpen(false)}
+      >
+        <View style={styles.dropUpBackdrop}>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Close add menu"
+            onPress={() => setAddMenuOpen(false)}
+            style={StyleSheet.absoluteFill}
+          />
+          <View style={[styles.dropUpMenu, { bottom: fabBottom + 66 }]}>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Add habit"
+              onPress={openNewHabit}
+              style={({ pressed }) => [styles.dropUpItem, pressed && styles.dropUpItemPressed]}
+            >
+              <View style={styles.dropUpIconWrap}>
+                <Feather name="check-circle" size={16} color="#f5f5f5" />
+              </View>
+              <Text style={styles.dropUpLabel}>Habit</Text>
+            </Pressable>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Add note"
+              onPress={openNewNote}
+              style={({ pressed }) => [styles.dropUpItem, pressed && styles.dropUpItemPressed]}
+            >
+              <View style={styles.dropUpIconWrap}>
+                <Feather name="edit-3" size={16} color="#f5f5f5" />
+              </View>
+              <Text style={styles.dropUpLabel}>Note</Text>
+            </Pressable>
+          </View>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Close add menu"
+            onPress={() => setAddMenuOpen(false)}
+            style={({ pressed }) => [styles.addButton, { bottom: fabBottom }, pressed && styles.pressed]}
+          >
+            <Feather name="x" size={24} color="#111111" />
+          </Pressable>
+        </View>
+      </Modal>
+
+      <NoteSheetModal
+        visible={noteModalOpen}
+        note={editingNote}
+        onClose={() => setNoteModalOpen(false)}
+        onSaved={() => load()}
+      />
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  screen: { flex: 1, backgroundColor: '#000' }, content: { paddingHorizontal: 19, gap: 19 },
-  header: { height: 56, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }, monthArrow: { width: 34, height: 34, borderRadius: 17, backgroundColor: '#151515', alignItems: 'center', justifyContent: 'center' }, monthHeading: { flexDirection: 'row', alignItems: 'baseline', gap: 7 }, monthName: { color: '#fff', fontSize: 24, fontWeight: '700' }, monthYear: { color: '#888', fontSize: 12, fontWeight: '500' }, headerRight: { flexDirection: 'row', alignItems: 'center', gap: 8 }, todayBadge: { minWidth: 43, height: 27, paddingHorizontal: 9, borderRadius: 15, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 5, backgroundColor: '#242424' }, todayCount: { color: '#fff', fontSize: 11, fontWeight: '600', fontVariant: ['tabular-nums'] }, disabled: { opacity: 0.35 },
-  summaryRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-end', paddingBottom: 1 }, eyebrow: { color: '#707070', fontSize: 10, letterSpacing: 1.3, fontWeight: '700' }, summaryText: { color: '#aaa', fontSize: 13, marginTop: 4 }, activeHabits: { color: '#717171', fontSize: 12 },
-  entries: { gap: 10 }, entryCard: { minHeight: 116, padding: 13, borderRadius: 21, backgroundColor: '#101010', borderWidth: 1, borderColor: '#202020', borderLeftWidth: 2.5, gap: 9 }, entryTop: { flexDirection: 'row', gap: 12 }, entryDate: { width: 37, height: 47, borderRadius: 13, backgroundColor: '#1c1c1c', alignItems: 'center', justifyContent: 'center', gap: 1 }, weekday: { color: '#898989', textTransform: 'uppercase', fontSize: 9, fontWeight: '700' }, dayNumber: { color: '#f4f4f4', fontSize: 19, lineHeight: 22, fontWeight: '700', fontVariant: ['tabular-nums'] }, entryBody: { flex: 1, minWidth: 0, gap: 7 }, entryTitleRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 6 }, entryTitle: { color: '#f6f6f6', fontSize: 15, fontWeight: '600', flex: 1 }, entryTime: { color: '#888', fontSize: 11, fontVariant: ['tabular-nums'] }, entryDescription: { color: '#a0a0a0', fontSize: 12, lineHeight: 16 }, entryFooter: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginTop: 1 }, checkBadge: { flexDirection: 'row', alignItems: 'center', gap: 4, paddingHorizontal: 7, paddingVertical: 4, borderRadius: 10, backgroundColor: '#1b1b1b' }, checkBadgeText: { fontSize: 9, fontWeight: '600' }, habitColor: { width: 7, height: 7, borderRadius: 4 },
-  state: { paddingVertical: 45, alignItems: 'center', gap: 10 }, stateText: { color: '#828282', fontSize: 12, lineHeight: 18 }, emptyCard: { padding: 20, borderRadius: 22, gap: 8, backgroundColor: '#111', borderWidth: 1, borderColor: '#202020' }, emptyIcon: { width: 39, height: 39, borderRadius: 20, alignItems: 'center', justifyContent: 'center', backgroundColor: '#2a171d', marginBottom: 4 }, emptyTitle: { color: '#f5f5f5', fontSize: 17, fontWeight: '600' }, retry: { alignSelf: 'flex-start', backgroundColor: '#242424', paddingVertical: 8, paddingHorizontal: 14, borderRadius: 15, marginTop: 2 }, retryText: { color: '#fff', fontSize: 12, fontWeight: '600' }, addButton: { position: 'absolute', right: 19, width: 54, height: 54, borderRadius: 27, alignItems: 'center', justifyContent: 'center', backgroundColor: '#f5f5f5', boxShadow: '0 3px 15px rgba(255,255,255,0.17)' },
+  screen: {
+    flex: 1,
+    backgroundColor: '#000000',
+  },
+  content: {
+    paddingHorizontal: 18,
+  },
+  topBar: {
+    minHeight: 44,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+  menuButton: {
+    width: 42,
+    height: 42,
+    borderRadius: 21,
+    backgroundColor: '#1c1c1e',
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: 'rgba(255, 255, 255, 0.08)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  streakButton: {
+    height: 42,
+    minWidth: 68,
+    paddingHorizontal: 14,
+    borderRadius: 21,
+    backgroundColor: '#1c1c1e',
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: 'rgba(255, 255, 255, 0.08)',
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+  },
+  streakCount: {
+    color: '#f5f5f5',
+    fontSize: 15,
+    fontFamily: fonts.semibold,
+    fontVariant: ['tabular-nums'],
+  },
+  pressed: {
+    opacity: 0.74,
+  },
+  hero: {
+    alignItems: 'center',
+    marginTop: 12,
+  },
+  nameWrap: {
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  userName: {
+    width: '100%',
+    color: '#ffffff',
+    fontFamily: fonts.bold,
+    letterSpacing: -1.5,
+    textAlign: 'center',
+  },
+  greeting: {
+    color: '#8e8e93',
+    fontSize: 15,
+    lineHeight: 20,
+    fontFamily: fonts.regular,
+    marginTop: 4,
+    textAlign: 'center',
+  },
+  mascotWrap: {
+    marginTop: 8,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  cardsSection: {
+    marginTop: 16,
+  },
+  masonryRow: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: 12,
+  },
+  masonryColumn: {
+    flex: 1,
+    gap: 12,
+  },
+  noteCard: {
+    width: '100%',
+    padding: 15,
+    borderRadius: 26,
+    borderWidth: 0.5,
+    borderColor: 'rgba(255, 255, 255, 0.1)',
+    backgroundColor: '#141416',
+    overflow: 'hidden',
+    gap: 8,
+  },
+  noteTitleRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 7,
+  },
+  noteDot: {
+    width: 7,
+    height: 7,
+    borderRadius: 3.5,
+  },
+  noteTitle: {
+    flex: 1,
+    color: '#f4f4f4',
+    fontSize: 13,
+    fontFamily: fonts.semibold,
+  },
+  noteBody: {
+    color: '#d4d4d8',
+    fontSize: 13.5,
+    lineHeight: 19,
+    fontFamily: fonts.regular,
+  },
+  emptyCard: {
+    padding: 20,
+    borderRadius: 24,
+    gap: 6,
+    backgroundColor: '#111111',
+    borderWidth: 1,
+    borderColor: '#222222',
+  },
+  emptyTitle: {
+    color: '#f5f5f5',
+    fontSize: 16,
+    fontFamily: fonts.semibold,
+  },
+  emptyText: {
+    color: '#858585',
+    fontSize: 13,
+    lineHeight: 19,
+    fontFamily: fonts.regular,
+  },
+  addButton: {
+    position: 'absolute',
+    right: 19,
+    width: 54,
+    height: 54,
+    borderRadius: 27,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: '#f5f5f5',
+    boxShadow: '0 3px 15px rgba(255, 255, 255, 0.17)',
+  },
+  dropUpBackdrop: {
+    flex: 1,
+    backgroundColor: 'rgba(0, 0, 0, 0.32)',
+  },
+  dropUpMenu: {
+    position: 'absolute',
+    right: 19,
+    minWidth: 156,
+    padding: 6,
+    gap: 4,
+    borderRadius: 18,
+    backgroundColor: '#18181a',
+    borderWidth: 1,
+    borderColor: '#2d2d30',
+    boxShadow: '0 12px 32px rgba(0, 0, 0, 0.65)',
+    elevation: 12,
+  },
+  dropUpItem: {
+    height: 44,
+    paddingHorizontal: 10,
+    borderRadius: 12,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+  },
+  dropUpItemPressed: {
+    backgroundColor: '#262629',
+  },
+  dropUpIconWrap: {
+    width: 28,
+    height: 28,
+    borderRadius: 14,
+    backgroundColor: '#252529',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  dropUpLabel: {
+    color: '#f5f5f5',
+    fontSize: 15,
+    fontFamily: fonts.medium,
+  },
 });

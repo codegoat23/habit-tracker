@@ -1,2 +1,9 @@
-import React,{useEffect,useState}from'react';import{ScrollView,Alert}from'react-native';import{router,useLocalSearchParams}from'expo-router';import{listHabits,saveHabit}from'@/db/habits';import{Button,Field,Label,page}from'@/components/ui';import{colors}from'@/theme/colors';
-export default function EditHabit(){const{id}=useLocalSearchParams<{id:string}>();const[t,setT]=useState(''),[d,setD]=useState(''),[c,setC]=useState(colors.pink),[frequency,setFrequency]=useState('3');useEffect(()=>{listHabits(true).then(h=>{const x=h.find(y=>y.id===id);if(x){setT(x.title);setD(x.description);setC(x.color);setFrequency(String(x.target_per_week||3))}})},[id]);return <ScrollView style={page} contentContainerStyle={{padding:22,paddingTop:60,gap:16}}><Label size={27} bold>Edit habit</Label><Field value={t} onChangeText={setT} placeholder="Title"/><Field value={d} onChangeText={setD} placeholder="Description" multiline/><Label bold>Weekly goal (1–7 days)</Label><Field value={frequency} onChangeText={setFrequency} placeholder="3" keyboardType="number-pad"/><Field value={c} onChangeText={setC} placeholder="Accent hex color"/><Button title="Save changes" onPress={async()=>{const target=Number(frequency);if(!Number.isInteger(target)||target<1||target>7)return Alert.alert('Check weekly frequency','Enter a number from 1 to 7.');try{await saveHabit({title:t,description:d,color:c,target_per_week:target},id);router.back()}catch(e){Alert.alert('Save failed',String(e))}}}/><Button title="Cancel" secondary onPress={()=>router.back()}/></ScrollView>}
+import React from 'react';
+import { useLocalSearchParams } from 'expo-router';
+import { HabitSheet } from '@/components/habit-sheet';
+
+export default function EditHabit() {
+  const { id: rawId } = useLocalSearchParams<{ id: string | string[] }>();
+  const id = Array.isArray(rawId) ? rawId[0] : rawId;
+  return <HabitSheet habitId={id} />;
+}
