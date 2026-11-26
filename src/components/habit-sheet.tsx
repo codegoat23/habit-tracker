@@ -115,7 +115,11 @@ export function HabitSheet({ habitId }: HabitSheetProps) {
           try {
             await deleteHabit(habitId);
             Keyboard.dismiss();
-            router.replace('/(tabs)/habits');
+            if (router.canGoBack()) {
+              router.back();
+            } else {
+              router.replace('/(tabs)/habits');
+            }
           } catch (cause) {
             Alert.alert('Could not delete habit', String(cause));
             setBusy(false);

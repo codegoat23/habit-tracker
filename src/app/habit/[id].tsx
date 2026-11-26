@@ -1,9 +1,12 @@
 import { CheckIn, Habit, deleteHabit, getHabit, listCheckIns } from '@/db/habits';
 import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
-import { useCallback, useMemo, useRef, useState } from 'react';
-import { ActivityIndicator, Alert, Pressable, SectionList, StyleSheet, Text, View } from 'react-native';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { ActivityIndicator, Alert, BackHandler, Pressable, SectionList, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 import { Feather, Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
+import { GestureDetector, usePanGesture } from 'react-native-gesture-handler';
+import Animated, { Easing, useAnimatedStyle, useSharedValue, withSpring, withTiming } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { scheduleOnRN } from 'react-native-worklets';
 import { fonts } from '@/theme/fonts';
 
 const BG = '#000000';
@@ -53,12 +56,92 @@ export default function HabitDetail() {
   const { id: rawId } = useLocalSearchParams<{ id: string | string[] }>();
   const id = Array.isArray(rawId) ? rawId[0] : rawId;
   const insets = useSafeAreaInsets();
+  const { width: screenWidth } = useWindowDimensions();
   const [habit, setHabit] = useState<Habit | null>(null);
   const [logs, setLogs] = useState<CheckIn[]>([]);
   const [monthOffset, setMonthOffset] = useState(0);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const loadedIdRef = useRef<string | null>(null);
+  const hasEnteredRef = useRef(false);
+  const closingRef = useRef(false);
+  const translateX = useSharedValue(screenWidth);
+
+  useEffect(() => {
+    if (hasEnteredRef.current) return;
+    hasEnteredRef.current = true;
+    translateX.value = withTiming(0, {
+      duration: 280,
+      easing: Easing.out(Easing.cubic),
+    });
+  }, [translateX]);
+
+  const navigateBack = useCallback(() => {
+    if (router.canGoBack()) {
+      router.back();
+    } else {
+      router.replace('/(tabs)/habits');
+    }
+  }, []);
+
+  const finishSwipeDismiss = useCallback(() => {
+    if (closingRef.current) return;
+    closingRef.current = true;
+    navigateBack();
+  }, [navigateBack]);
+
+  const closeDetail = useCallback(() => {
+    if (closingRef.current) return;
+    closingRef.current = true;
+    translateX.value = withTiming(
+      -screenWidth,
+      { duration: 240, easing: Easing.inOut(Easing.cubic) },
+      (finished) => {
+        if (finished) {
+          scheduleOnRN(navigateBack);
+        }
+      },
+    );
+  }, [navigateBack, screenWidth, translateX]);
+
+  const swipeBackGesture = usePanGesture({
+    activeOffsetX: -24,
+    failOffsetY: [-18, 18],
+    onUpdate: (event) => {
+      'worklet';
+      translateX.value = Math.min(0, event.translationX);
+    },
+    onDeactivate: (event) => {
+      'worklet';
+      const shouldDismiss =
+        !event.canceled &&
+        (event.translationX < -Math.min(96, screenWidth * 0.25) || event.velocityX < -550);
+      if (shouldDismiss) {
+        translateX.value = withTiming(
+          -screenWidth,
+          { duration: 200, easing: Easing.out(Easing.cubic) },
+          (finished) => {
+            if (finished) {
+              scheduleOnRN(finishSwipeDismiss);
+            }
+          },
+        );
+      } else {
+        translateX.value = withSpring(0, { damping: 24, stiffness: 280 });
+      }
+    },
+  });
+
+  const animatedContainerStyle = useAnimatedStyle(() => ({
+    transform: [{ translateX: translateX.value }],
+  }));
+
+  const backdropAnimatedStyle = useAnimatedStyle(() => {
+    const progress = screenWidth > 0 ? Math.max(0, 1 - Math.abs(translateX.value) / screenWidth) : 1;
+    return {
+      opacity: progress * 0.45,
+    };
+  });
 
   const load = useCallback(async (isActive?: () => boolean) => {
     if (!id) {
@@ -74,6 +157,10 @@ export default function HabitDetail() {
     try {
       const [stored, checkIns] = await Promise.all([getHabit(id), listCheckIns(id)]);
       if (isActive && !isActive()) return;
+      if (!stored && loadedIdRef.current === id) {
+        closeDetail();
+        return;
+      }
       loadedIdRef.current = id;
       setHabit(stored ? { ...stored, target_per_week: stored.target_per_week || WEEKLY_TARGET } : null);
       setLogs(checkIns);
@@ -83,12 +170,19 @@ export default function HabitDetail() {
     } finally {
       if (!isActive || isActive()) setLoading(false);
     }
-  }, [id]);
+  }, [closeDetail, id]);
   useFocusEffect(useCallback(() => {
     let active = true;
     void load(() => active);
-    return () => { active = false; };
-  }, [load]));
+    const backSubscription = BackHandler.addEventListener('hardwareBackPress', () => {
+      closeDetail();
+      return true;
+    });
+    return () => {
+      active = false;
+      backSubscription.remove();
+    };
+  }, [closeDetail, load]));
 
   const metrics = useMemo(() => {
     const uniqueDaySet = new Set(logs.map((log) => log.date));
@@ -174,92 +268,110 @@ export default function HabitDetail() {
     return [...groups.values()];
   }, [logs]);
 
-  if (loading) return <View style={[styles.center, { paddingTop: insets.top }]}><ActivityIndicator color="#f4435d" /><Text style={styles.stateText}>Loading habit insights…</Text></View>;
-  if (error) return <View style={[styles.center, { padding: 28, paddingTop: insets.top + 28 }]}><Text style={styles.stateTitle}>Couldn’t load this habit</Text><Text style={styles.stateText}>{error}</Text><Pressable onPress={() => void load()} style={styles.retry}><Text style={styles.retryText}>Try again</Text></Pressable></View>;
-  if (!habit) return <View style={[styles.center, { paddingTop: insets.top }]}><Text style={styles.stateTitle}>Habit not found</Text><Pressable onPress={() => router.back()} style={styles.retry}><Text style={styles.retryText}>Go back</Text></Pressable></View>;
+  let content: React.ReactNode;
+  if (loading) {
+    content = <View style={[styles.center, { paddingTop: insets.top }]}><ActivityIndicator color="#f4435d" /><Text style={styles.stateText}>Loading habit insights…</Text></View>;
+  } else if (error) {
+    content = <View style={[styles.center, { padding: 28, paddingTop: insets.top + 28 }]}><Text style={styles.stateTitle}>Couldn’t load this habit</Text><Text style={styles.stateText}>{error}</Text><Pressable onPress={() => void load()} style={styles.retry}><Text style={styles.retryText}>Try again</Text></Pressable></View>;
+  } else if (!habit) {
+    content = <View style={[styles.center, { paddingTop: insets.top }]}><Text style={styles.stateTitle}>Habit not found</Text><Pressable onPress={closeDetail} style={styles.retry}><Text style={styles.retryText}>Go back</Text></Pressable></View>;
+  } else {
+    const accent = habit.color || '#f4435d';
+    const icon = initialsIcon(habit.title);
+    const started = formatDate(habit.created_at.slice(0, 10), shortDateFormatter);
 
-  const accent = habit.color || '#f4435d';
-  const icon = initialsIcon(habit.title);
-  const started = formatDate(habit.created_at.slice(0, 10), shortDateFormatter);
+    const metricCard = (key: string, label: string, value: string, foot: React.ReactNode, glyph: React.ReactNode, valueSize = 48) => (
+      <View key={key} style={styles.metricCard}>
+        <View style={styles.metricTitle}>{glyph}<Text style={styles.metricLabel} numberOfLines={1}>{label}</Text></View>
+        <Text style={[styles.metricValue, { color: accent, fontSize: valueSize }]} numberOfLines={1} adjustsFontSizeToFit>{value}</Text>
+        {foot != null && <Text style={styles.metricFoot} numberOfLines={1}>{foot}</Text>}
+        {key === 'progress' && <View style={styles.progressTrack}><View style={[styles.progressFill, { width: `${metrics.progress}%`, backgroundColor: accent }]} /></View>}
+      </View>
+    );
 
-  const metricCard = (key: string, label: string, value: string, foot: React.ReactNode, glyph: React.ReactNode, valueSize = 48) => (
-    <View key={key} style={styles.metricCard}>
-      <View style={styles.metricTitle}>{glyph}<Text style={styles.metricLabel} numberOfLines={1}>{label}</Text></View>
-      <Text style={[styles.metricValue, { color: accent, fontSize: valueSize }]} numberOfLines={1} adjustsFontSizeToFit>{value}</Text>
-      {foot != null && <Text style={styles.metricFoot} numberOfLines={1}>{foot}</Text>}
-      {key === 'progress' && <View style={styles.progressTrack}><View style={[styles.progressFill, { width: `${metrics.progress}%`, backgroundColor: accent }]} /></View>}
-    </View>
-  );
+    content = (
+      <SectionList
+        style={styles.screen}
+        contentContainerStyle={[styles.content, { paddingTop: Math.max(insets.top + 8, 26), paddingBottom: Math.max(insets.bottom + 28, 40) }]}
+        sections={monthlyLogs}
+        keyExtractor={(item) => item.id}
+        stickySectionHeadersEnabled={false}
+        initialNumToRender={12}
+        maxToRenderPerBatch={15}
+        windowSize={5}
+        ListHeaderComponent={
+          <View style={styles.listHeader}>
+            <View style={styles.header}>
+              <Pressable accessibilityRole="button" accessibilityLabel="Edit habit" onPress={() => router.push(`/habit/edit/${habit.id}`)} style={styles.headerButton}><Feather name="edit-2" size={19} color="#dedede" /></Pressable>
+              <View style={styles.titleBlock}>
+                <View style={styles.titleLine}><MaterialCommunityIcons name={icon} size={25} color={accent} /><Text numberOfLines={1} style={styles.title}>{habit.title}</Text></View>
+              </View>
+              <Pressable accessibilityRole="button" accessibilityLabel="Close habit details" onPress={closeDetail} style={styles.headerButton}><Feather name="x" size={23} color="#dedede" /></Pressable>
+            </View>
+
+            <View style={[styles.heatCard, { borderColor: rgbaFor(accent, 0.22), backgroundImage: `linear-gradient(180deg, ${rgbaFor(accent, 0.04)} 0%, ${rgbaFor(accent, 0.12)} 50%, ${rgbaFor(accent, 0.26)} 100%)` }]}>
+              <View style={styles.heatGrid}>
+                <View style={styles.weekdayColumn}>{['M', 'T', 'W', 'T', 'F', 'S', 'S'].map((day, index) => <Text key={`${day}-${index}`} style={styles.weekday}>{day}</Text>)}</View>
+                <View style={styles.weeksGrid}>{heatmap.weeks.map((week, weekIndex) => (
+                  <View key={weekIndex} style={styles.weekColumn}>{week.map((cell) => (
+                    <View key={cell.key} style={[styles.heatCell, { backgroundColor: cell.future ? 'rgba(255, 255, 255, 0.05)' : cell.done ? accent : 'rgba(255, 255, 255, 0.1)', opacity: cell.opacity }]} />
+                  ))}</View>
+                ))}</View>
+              </View>
+              <View style={styles.rangeRow}>
+                <Pressable accessibilityLabel="Previous heatmap range" onPress={() => setMonthOffset((offset) => offset - 1)} style={styles.rangeButton}><Feather name="chevron-left" size={19} color="#f2e9ec" /></Pressable>
+                <Text style={styles.rangeText}>{heatmap.range}</Text>
+                <Pressable accessibilityLabel="Next heatmap range" onPress={() => setMonthOffset((offset) => Math.min(0, offset + 1))} disabled={monthOffset === 0} style={[styles.rangeButton, monthOffset === 0 && styles.disabled]}><Feather name="chevron-right" size={19} color="#f2e9ec" /></Pressable>
+              </View>
+            </View>
+
+            <View style={styles.metricsGrid}>
+              {metricCard('streak', 'Streak', String(metrics.streak), <>Longest <Text style={styles.metricFootValue}>{metrics.longest}</Text></>, <Ionicons name="flame" size={17} color="#f2f2f2" />)}
+              {metricCard('total', 'Total Check-Ins', String(metrics.count), <>Started <Text style={styles.metricFootValue}>{started}</Text></>, <MaterialCommunityIcons name="format-list-checks" size={17} color="#f2f2f2" />)}
+              {metricCard('time', 'Avg. Log Time', metrics.avgTime, metrics.avgDate, <Feather name="clock" size={16} color="#f2f2f2" />, 40)}
+              {metricCard('progress', 'Goal Progress', `${metrics.progress}%`, null, <Feather name="target" size={17} color="#f2f2f2" />)}
+            </View>
+
+            <View style={styles.recordsHeader}><Text style={styles.recordsTitle}>Records</Text></View>
+          </View>
+        }
+        ListEmptyComponent={
+          <View style={styles.emptyRecords}><Text style={styles.emptyTitle}>Your history starts here</Text><Text style={styles.emptyText}>Check in to this habit and your records will show up here.</Text></View>
+        }
+        renderSectionHeader={({ section }) => (
+          <View style={[styles.monthHeader, section.key !== monthlyLogs[0]?.key && styles.monthHeaderSpaced]}>
+            <Text style={styles.monthTitle}>{section.title}</Text>
+            <View style={styles.monthCount}><Text style={styles.monthCountText}>{section.data.length}</Text></View>
+          </View>
+        )}
+        renderItem={({ item: log, index, section }) => (
+          <Pressable accessibilityRole="button" accessibilityLabel={`Edit check-in from ${log.longDate}`} onPress={() => router.push(`/checkin/edit/${log.id}`)} style={[styles.recordRow, index === section.data.length - 1 && styles.recordLast]}>
+            <View style={styles.recordDate}><View style={[styles.recordDot, { backgroundColor: accent }]} /><Text style={styles.recordDay}>{log.shortDate}</Text></View>
+            <Text style={styles.recordTime}>{log.timeLabel}</Text>
+          </Pressable>
+        )}
+        ListFooterComponent={
+          <View style={[styles.actions, { marginTop: monthlyLogs.length ? 12 : 19 }]}><Pressable onPress={() => router.push(`/habit/edit/${habit.id}`)} style={styles.actionButton}><Feather name="edit-2" size={16} color="#eee" /><Text style={styles.actionText}>Edit habit</Text></Pressable><Pressable onPress={() => Alert.alert('Delete habit?', 'This also removes its check-in history.', [{ text: 'Cancel', style: 'cancel' }, { text: 'Delete', style: 'destructive', onPress: async () => { await deleteHabit(habit.id); closeDetail(); } }])} style={styles.actionButton}><Feather name="trash-2" size={16} color="#ff6577" /><Text style={[styles.actionText, { color: '#ff6577' }]}>Delete</Text></Pressable></View>
+        }
+      />
+    );
+  }
 
   return (
-    <SectionList
-      style={styles.screen}
-      contentContainerStyle={[styles.content, { paddingTop: Math.max(insets.top + 8, 26), paddingBottom: Math.max(insets.bottom + 28, 40) }]}
-      sections={monthlyLogs}
-      keyExtractor={(item) => item.id}
-      stickySectionHeadersEnabled={false}
-      initialNumToRender={12}
-      maxToRenderPerBatch={15}
-      windowSize={5}
-      ListHeaderComponent={
-        <View style={styles.listHeader}>
-          <View style={styles.header}>
-            <Pressable accessibilityRole="button" accessibilityLabel="Edit habit" onPress={() => router.push(`/habit/edit/${habit.id}`)} style={styles.headerButton}><Feather name="edit-2" size={19} color="#dedede" /></Pressable>
-            <View style={styles.titleBlock}>
-              <View style={styles.titleLine}><MaterialCommunityIcons name={icon} size={25} color={accent} /><Text numberOfLines={1} style={styles.title}>{habit.title}</Text></View>
-            </View>
-            <Pressable accessibilityRole="button" accessibilityLabel="Close habit details" onPress={() => router.back()} style={styles.headerButton}><Feather name="x" size={23} color="#dedede" /></Pressable>
-          </View>
-
-          <View style={[styles.heatCard, { borderColor: rgbaFor(accent, 0.22), backgroundImage: `linear-gradient(180deg, ${rgbaFor(accent, 0.04)} 0%, ${rgbaFor(accent, 0.12)} 50%, ${rgbaFor(accent, 0.26)} 100%)` }]}>
-            <View style={styles.heatGrid}>
-              <View style={styles.weekdayColumn}>{['M', 'T', 'W', 'T', 'F', 'S', 'S'].map((day, index) => <Text key={`${day}-${index}`} style={styles.weekday}>{day}</Text>)}</View>
-              <View style={styles.weeksGrid}>{heatmap.weeks.map((week, weekIndex) => (
-                <View key={weekIndex} style={styles.weekColumn}>{week.map((cell) => (
-                  <View key={cell.key} style={[styles.heatCell, { backgroundColor: cell.future ? 'rgba(255, 255, 255, 0.05)' : cell.done ? accent : 'rgba(255, 255, 255, 0.1)', opacity: cell.opacity }]} />
-                ))}</View>
-              ))}</View>
-            </View>
-            <View style={styles.rangeRow}>
-              <Pressable accessibilityLabel="Previous heatmap range" onPress={() => setMonthOffset((offset) => offset - 1)} style={styles.rangeButton}><Feather name="chevron-left" size={19} color="#f2e9ec" /></Pressable>
-              <Text style={styles.rangeText}>{heatmap.range}</Text>
-              <Pressable accessibilityLabel="Next heatmap range" onPress={() => setMonthOffset((offset) => Math.min(0, offset + 1))} disabled={monthOffset === 0} style={[styles.rangeButton, monthOffset === 0 && styles.disabled]}><Feather name="chevron-right" size={19} color="#f2e9ec" /></Pressable>
-            </View>
-          </View>
-
-          <View style={styles.metricsGrid}>
-            {metricCard('streak', 'Streak', String(metrics.streak), <>Longest <Text style={styles.metricFootValue}>{metrics.longest}</Text></>, <Ionicons name="flame" size={17} color="#f2f2f2" />)}
-            {metricCard('total', 'Total Check-Ins', String(metrics.count), <>Started <Text style={styles.metricFootValue}>{started}</Text></>, <MaterialCommunityIcons name="format-list-checks" size={17} color="#f2f2f2" />)}
-            {metricCard('time', 'Avg. Log Time', metrics.avgTime, metrics.avgDate, <Feather name="clock" size={16} color="#f2f2f2" />, 40)}
-            {metricCard('progress', 'Goal Progress', `${metrics.progress}%`, null, <Feather name="target" size={17} color="#f2f2f2" />)}
-          </View>
-
-          <View style={styles.recordsHeader}><Text style={styles.recordsTitle}>Records</Text></View>
-        </View>
-      }
-      ListEmptyComponent={
-        <View style={styles.emptyRecords}><Text style={styles.emptyTitle}>Your history starts here</Text><Text style={styles.emptyText}>Check in to this habit and your records will show up here.</Text></View>
-      }
-      renderSectionHeader={({ section }) => (
-        <View style={[styles.monthHeader, section.key !== monthlyLogs[0]?.key && styles.monthHeaderSpaced]}>
-          <Text style={styles.monthTitle}>{section.title}</Text>
-          <View style={styles.monthCount}><Text style={styles.monthCountText}>{section.data.length}</Text></View>
-        </View>
-      )}
-      renderItem={({ item: log, index, section }) => (
-        <Pressable accessibilityRole="button" accessibilityLabel={`Edit check-in from ${log.longDate}`} onPress={() => router.push(`/checkin/edit/${log.id}`)} style={[styles.recordRow, index === section.data.length - 1 && styles.recordLast]}>
-          <View style={styles.recordDate}><View style={[styles.recordDot, { backgroundColor: accent }]} /><Text style={styles.recordDay}>{log.shortDate}</Text></View>
-          <Text style={styles.recordTime}>{log.timeLabel}</Text>
-        </Pressable>
-      )}
-      ListFooterComponent={
-        <View style={[styles.actions, { marginTop: monthlyLogs.length ? 12 : 19 }]}><Pressable onPress={() => router.push(`/habit/edit/${habit.id}`)} style={styles.actionButton}><Feather name="edit-2" size={16} color="#eee" /><Text style={styles.actionText}>Edit habit</Text></Pressable><Pressable onPress={() => Alert.alert('Delete habit?', 'This also removes its check-in history.', [{ text: 'Cancel', style: 'cancel' }, { text: 'Delete', style: 'destructive', onPress: async () => { await deleteHabit(habit.id); router.back(); } }])} style={styles.actionButton}><Feather name="trash-2" size={16} color="#ff6577" /><Text style={[styles.actionText, { color: '#ff6577' }]}>Delete</Text></Pressable></View>
-      }
-    />
+    <View style={styles.overlay}>
+      <Animated.View pointerEvents="none" style={[StyleSheet.absoluteFill, styles.backdrop, backdropAnimatedStyle]} />
+      <GestureDetector gesture={swipeBackGesture}>
+        <Animated.View style={[styles.screen, animatedContainerStyle]}>
+          {content}
+        </Animated.View>
+      </GestureDetector>
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
+  overlay: { flex: 1, backgroundColor: 'transparent' },
+  backdrop: { backgroundColor: '#000000' },
   screen: { flex: 1, backgroundColor: BG }, content: { paddingHorizontal: 18 }, listHeader: { gap: 19, marginBottom: 19 }, center: { flex: 1, backgroundColor: BG, alignItems: 'center', justifyContent: 'center', gap: 12 }, stateTitle: { color: '#fff', fontSize: 19, fontFamily: fonts.semibold }, stateText: { color: MUTED, fontSize: 14, fontFamily: fonts.regular, textAlign: 'center' }, retry: { paddingHorizontal: 18, paddingVertical: 11, borderRadius: 22, backgroundColor: CARD }, retryText: { color: '#fff', fontFamily: fonts.semibold },
   header: { minHeight: 76, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12, marginBottom: 2 }, headerButton: { width: 48, height: 48, borderRadius: 24, backgroundColor: '#202022', alignItems: 'center', justifyContent: 'center' }, titleBlock: { flex: 1, alignItems: 'center', gap: 4 }, titleLine: { maxWidth: '100%', flexDirection: 'row', alignItems: 'center', gap: 8 }, title: { color: '#f6f6f6', fontSize: 19, fontFamily: fonts.medium, flexShrink: 1 },
   heatCard: { padding: 16, paddingTop: 18, paddingBottom: 13, borderRadius: 26, borderWidth: 0.5, backgroundColor: '#0b0b0d', overflow: 'hidden', gap: 14 }, heatGrid: { flexDirection: 'row', gap: 10 }, weekdayColumn: { justifyContent: 'space-between', paddingVertical: 1, width: 14 }, weekday: { color: '#d5cbd0', fontSize: 11, fontFamily: fonts.regular, height: 13, textAlign: 'center' }, weeksGrid: { flex: 1, flexDirection: 'row', justifyContent: 'space-between', gap: 3 }, weekColumn: { flex: 1, justifyContent: 'space-between', gap: 4 }, heatCell: { width: '100%', aspectRatio: 1, borderRadius: 3 }, rangeRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 6 }, rangeButton: { width: 34, height: 34, borderRadius: 17, backgroundColor: '#27161d', alignItems: 'center', justifyContent: 'center' }, rangeText: { color: '#f1e8ec', fontSize: 12, fontFamily: fonts.regular, flex: 1, textAlign: 'center' }, disabled: { opacity: 0.35 },
