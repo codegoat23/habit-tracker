@@ -1,0 +1,1 @@
+export const colors={bg:'#000000',card:'#141414',card2:'#1C1C1C',border:'#222222',text:'#F7F7F7',muted:'#929292',pink:'#FF5277',green:'#78E06F',blue:'#62C9E8',yellow:'#F7CB56',purple:'#B28AFF'};
