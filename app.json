@@ -8,9 +8,11 @@
     "scheme": "habittracker",
     "userInterfaceStyle": "automatic",
     "ios": {
+      "bundleIdentifier": "com.codelife.habittracker",
       "icon": "./assets/expo.icon"
     },
     "android": {
+      "package": "com.codelife.habittracker",
       "adaptiveIcon": {
         "backgroundColor": "#E6F4FE",
         "foregroundImage": "./assets/images/android-icon-foreground.png",
@@ -33,11 +35,95 @@
           "imageWidth": 76
         }
       ],
-      "expo-sqlite"
+      "expo-sqlite",
+      [
+        "expo-widgets",
+        {
+          "bundleIdentifier": "com.codelife.habittracker.widgets",
+          "groupIdentifier": "group.com.codelife.habittracker",
+          "enableAndroid": true,
+          "widgets": [
+            {
+              "name": "DailyBriefingWidget",
+              "displayName": "Daily Briefing",
+              "description": "See your daily habits, notes, mascot, and streak at a glance.",
+              "ios": {
+                "supportedFamilies": [
+                  "systemSmall",
+                  "systemMedium",
+                  "systemLarge"
+                ],
+                "contentMarginsDisabled": true,
+                "initialLayout": "./src/widgets/DailyBriefingWidget.ios.tsx"
+              },
+              "android": {
+                "minWidth": 160,
+                "minHeight": 110,
+                "targetCellWidth": 4,
+                "targetCellHeight": 4,
+                "resizeMode": "both",
+                "initialLayout": "./src/widgets/DailyBriefingWidget.android.tsx"
+              }
+            },
+            {
+              "name": "HabitCarouselWidget",
+              "displayName": "Habit Focus",
+              "description": "Browse your active habits with big progress indicators and your mascot.",
+              "ios": {
+                "supportedFamilies": [
+                  "systemMedium",
+                  "systemSmall",
+                  "systemLarge"
+                ],
+                "contentMarginsDisabled": true,
+                "initialLayout": "./src/widgets/HabitCarouselWidget.ios.tsx"
+              },
+              "android": {
+                "minWidth": 250,
+                "minHeight": 110,
+                "targetCellWidth": 4,
+                "targetCellHeight": 2,
+                "resizeMode": "both",
+                "initialLayout": "./src/widgets/HabitCarouselWidget.android.tsx"
+              }
+            }
+          ]
+        }
+      ],
+      "./plugins/with-android-widget-size",
+      "expo-image"
     ],
     "experiments": {
       "typedRoutes": false,
       "reactCompiler": true
-    }
+    },
+    "extra": {
+      "router": {
+        "asyncRoutes": {
+          "web": true
+        }
+      },
+      "eas": {
+        "build": {
+          "experimental": {
+            "ios": {
+              "appExtensions": [
+                {
+                  "targetName": "ExpoWidgetsTarget",
+                  "bundleIdentifier": "com.codelife.habittracker.widgets",
+                  "entitlements": {
+                    "com.apple.security.application-groups": [
+                      "group.com.codelife.habittracker"
+                    ]
+                  }
+                }
+              ]
+            }
+          }
+        },
+        "projectId": "910af5f0-9a8d-4d18-8bdb-293452318b13"
+      }
+    },
+    "owner": "code_life"
   }
 }

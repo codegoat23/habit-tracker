@@ -25,6 +25,25 @@ export type Habit = {
 export type CheckIn = { id: string; habit_id: string; completed_at: string; date: string };
 export type Note = { id: string; title: string; body: string; color: string; created_at: string; updated_at: string };
 
+const mutationListeners = new Set<() => void>();
+
+export function onDatabaseMutation(listener: () => void) {
+  mutationListeners.add(listener);
+  return () => {
+    mutationListeners.delete(listener);
+  };
+}
+
+function notifyDatabaseChanged() {
+  for (const listener of mutationListeners) {
+    try {
+      listener();
+    } catch {
+      // Ignore listener errors so DB mutations always complete cleanly.
+    }
+  }
+}
+
 const id = () => `${Date.now()}-${Math.random().toString(36).slice(2)}`;
 export const todayKey = () => {
   const d = new Date();
@@ -84,16 +103,19 @@ export async function saveHabit(
       period,
     );
   }
+  notifyDatabaseChanged();
 }
 
 export async function deleteHabit(habitId: string) {
   const db = await getDatabase();
   await db.runAsync('DELETE FROM habits WHERE id=?', habitId);
+  notifyDatabaseChanged();
 }
 
 export async function archiveHabit(habitId: string, archived: boolean) {
   const db = await getDatabase();
   await db.runAsync('UPDATE habits SET archived=? WHERE id=?', archived ? 1 : 0, habitId);
+  notifyDatabaseChanged();
 }
 
 export async function listCheckIns(habitId?: string) {
@@ -115,6 +137,7 @@ export async function listCheckInsBetween(startDate: string, endDate: string) {
 export async function createCheckIn(habitId: string, date = todayKey(), completedAt = new Date().toISOString()) {
   const db = await getDatabase();
   await db.runAsync('INSERT INTO check_ins(id,habit_id,completed_at,date) VALUES(?,?,?,?)', id(), habitId, completedAt, date);
+  notifyDatabaseChanged();
 }
 
 export async function createCheckInIfAllowed(
@@ -127,6 +150,7 @@ export async function createCheckInIfAllowed(
 
   if (period === 'day') {
     await db.runAsync('INSERT INTO check_ins(id,habit_id,completed_at,date) VALUES(?,?,?,?)', id(), habit.id, completedAt, date);
+    notifyDatabaseChanged();
     return true;
   }
 
@@ -163,17 +187,20 @@ export async function createCheckInIfAllowed(
   }
 
   await db.runAsync('INSERT INTO check_ins(id,habit_id,completed_at,date) VALUES(?,?,?,?)', id(), habit.id, completedAt, date);
+  notifyDatabaseChanged();
   return true;
 }
 
 export async function updateCheckIn(checkInId: string, date: string, completedAt: string) {
   const db = await getDatabase();
   await db.runAsync('UPDATE check_ins SET date=?,completed_at=? WHERE id=?', date, completedAt, checkInId);
+  notifyDatabaseChanged();
 }
 
 export async function deleteCheckIn(checkInId: string) {
   const db = await getDatabase();
   await db.runAsync('DELETE FROM check_ins WHERE id=?', checkInId);
+  notifyDatabaseChanged();
 }
 
 export async function deleteLatestCheckInForDate(habitId: string, date = todayKey()) {
@@ -185,12 +212,14 @@ export async function deleteLatestCheckInForDate(habitId: string, date = todayKe
   );
   if (latest) {
     await db.runAsync('DELETE FROM check_ins WHERE id=?', latest.id);
+    notifyDatabaseChanged();
   }
 }
 
 export async function deleteCheckInsForDate(habitId: string, date = todayKey()) {
   const db = await getDatabase();
   await db.runAsync('DELETE FROM check_ins WHERE habit_id=? AND date=?', habitId, date);
+  notifyDatabaseChanged();
 }
 
 export async function listNotes() {
@@ -217,11 +246,13 @@ export async function saveNote(input: { title?: string; body: string; color?: st
       now,
     );
   }
+  notifyDatabaseChanged();
 }
 
 export async function deleteNote(noteId: string) {
   const db = await getDatabase();
   await db.runAsync('DELETE FROM notes WHERE id=?', noteId);
+  notifyDatabaseChanged();
 }
 
 export async function getSetting(key: string, fallback: string) {
@@ -237,6 +268,7 @@ export async function setSetting(key: string, value: string) {
     key,
     value,
   );
+  notifyDatabaseChanged();
 }
 
 export async function resetDatabase() {
@@ -244,4 +276,5 @@ export async function resetDatabase() {
   await db.withTransactionAsync(async () => {
     await db.execAsync('DELETE FROM check_ins; DELETE FROM habits; DELETE FROM notes; DELETE FROM app_settings;');
   });
+  notifyDatabaseChanged();
 }

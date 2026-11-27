@@ -14,6 +14,7 @@ import { useFocusEffect } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { MascotPickerModal } from '@/components/mascot-picker-modal';
 import { UserNameModal } from '@/components/user-name-modal';
+import { WidgetPreviewModal } from '@/components/widget-preview-modal';
 import {
   DEFAULT_MASCOT_ID,
   DEFAULT_USER_NAME,
@@ -131,6 +132,7 @@ export default function Settings() {
   const [nameModalOpen, setNameModalOpen] = useState(false);
   const [mascotModalOpen, setMascotModalOpen] = useState(false);
   const [weekStartModalOpen, setWeekStartModalOpen] = useState(false);
+  const [widgetPreviewOpen, setWidgetPreviewOpen] = useState(false);
 
   const loadSettings = useCallback(async () => {
     try {
@@ -403,6 +405,31 @@ export default function Settings() {
         </View>
 
         <View style={styles.section}>
+          <Text style={styles.sectionTitle}>Widgets</Text>
+          <View style={styles.groupCard}>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Preview Home Screen Widget"
+              onPress={() => setWidgetPreviewOpen(true)}
+              style={({ pressed }) => [styles.row, pressed && styles.rowPressed]}
+            >
+              <View style={styles.rowLeft}>
+                <View style={styles.iconSlot}>
+                  <Ionicons name="grid" size={19} color="#f5f5f7" />
+                </View>
+                <Text style={styles.rowLabel}>Home Screen Widgets</Text>
+              </View>
+              <View style={styles.rowRight}>
+                <Text style={styles.rowValue} numberOfLines={1}>
+                  2 widgets
+                </Text>
+                <Feather name="chevron-right" size={18} color="#636366" />
+              </View>
+            </Pressable>
+          </View>
+        </View>
+
+        <View style={styles.section}>
           <Text style={styles.sectionTitle}>Data & Storage</Text>
           <View style={styles.groupCard}>
             <Pressable
@@ -454,6 +481,11 @@ export default function Settings() {
         selectedMascotId={mascotId}
         onSelect={handleSelectMascot}
         onClose={() => setMascotModalOpen(false)}
+      />
+
+      <WidgetPreviewModal
+        visible={widgetPreviewOpen}
+        onClose={() => setWidgetPreviewOpen(false)}
       />
 
       <Modal
