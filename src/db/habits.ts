@@ -1,3 +1,11 @@
+import {
+  dateKey,
+  getEffectivePeriodTarget,
+  getHabitTarget,
+  getMaxTargetCount,
+  monthKeyFromDate,
+  startOfWeek,
+} from '@/utils/habit-progress';
 import { getDatabase } from './database';
 
 export type TargetPeriod = 'day' | 'week' | 'month';
@@ -49,7 +57,7 @@ export async function saveHabit(
   const db = await getDatabase();
   const period = normalizePeriod(input.target_period);
   const rawCount = input.target_count ?? input.target_per_week ?? 3;
-  const targetCount = Math.min(99, Math.max(1, Math.round(rawCount)));
+  const targetCount = Math.min(getMaxTargetCount(period), Math.max(1, Math.round(rawCount)));
   const legacyWeekly = Math.min(7, Math.max(1, targetCount));
 
   if (habitId) {
@@ -109,6 +117,55 @@ export async function createCheckIn(habitId: string, date = todayKey(), complete
   await db.runAsync('INSERT INTO check_ins(id,habit_id,completed_at,date) VALUES(?,?,?,?)', id(), habitId, completedAt, date);
 }
 
+export async function createCheckInIfAllowed(
+  habit: Pick<Habit, 'id' | 'target_period' | 'target_count' | 'target_per_week'>,
+  date = todayKey(),
+  completedAt = new Date().toISOString(),
+): Promise<boolean> {
+  const db = await getDatabase();
+  const { count: baseTarget, period } = getHabitTarget(habit);
+
+  if (period === 'day') {
+    await db.runAsync('INSERT INTO check_ins(id,habit_id,completed_at,date) VALUES(?,?,?,?)', id(), habit.id, completedAt, date);
+    return true;
+  }
+
+  const existingToday = await db.getFirstAsync<{ id: string }>(
+    'SELECT id FROM check_ins WHERE habit_id=? AND date=? LIMIT 1',
+    habit.id,
+    date,
+  );
+  if (existingToday) return false;
+
+  const parsedDate = new Date(`${date}T12:00:00`);
+  const refDate = Number.isNaN(parsedDate.getTime()) ? new Date() : parsedDate;
+  const effectiveTarget = getEffectivePeriodTarget(baseTarget, period, refDate);
+
+  if (period === 'week') {
+    const weekStartDate = startOfWeek(refDate);
+    const weekEndDate = new Date(weekStartDate);
+    weekEndDate.setDate(weekEndDate.getDate() + 6);
+    const row = await db.getFirstAsync<{ days: number }>(
+      'SELECT COUNT(DISTINCT date) AS days FROM check_ins WHERE habit_id=? AND date>=? AND date<=?',
+      habit.id,
+      dateKey(weekStartDate),
+      dateKey(weekEndDate),
+    );
+    if ((row?.days ?? 0) >= effectiveTarget) return false;
+  } else {
+    const monthPrefix = `${monthKeyFromDate(refDate)}%`;
+    const row = await db.getFirstAsync<{ days: number }>(
+      'SELECT COUNT(DISTINCT date) AS days FROM check_ins WHERE habit_id=? AND date LIKE ?',
+      habit.id,
+      monthPrefix,
+    );
+    if ((row?.days ?? 0) >= effectiveTarget) return false;
+  }
+
+  await db.runAsync('INSERT INTO check_ins(id,habit_id,completed_at,date) VALUES(?,?,?,?)', id(), habit.id, completedAt, date);
+  return true;
+}
+
 export async function updateCheckIn(checkInId: string, date: string, completedAt: string) {
   const db = await getDatabase();
   await db.runAsync('UPDATE check_ins SET date=?,completed_at=? WHERE id=?', date, completedAt, checkInId);
@@ -129,6 +186,11 @@ export async function deleteLatestCheckInForDate(habitId: string, date = todayKe
   if (latest) {
     await db.runAsync('DELETE FROM check_ins WHERE id=?', latest.id);
   }
+}
+
+export async function deleteCheckInsForDate(habitId: string, date = todayKey()) {
+  const db = await getDatabase();
+  await db.runAsync('DELETE FROM check_ins WHERE habit_id=? AND date=?', habitId, date);
 }
 
 export async function listNotes() {

@@ -1,11 +1,11 @@
 import { HabitCardGrid } from '@/components/habit-card';
-import { CheckIn, Habit, listCheckIns, listHabits } from '@/db/habits';
+import { CheckIn, Habit, listCheckIns, listHabits, todayKey } from '@/db/habits';
 import { colors } from '@/theme/colors';
 import { fonts } from '@/theme/fonts';
 import { Feather } from '@expo/vector-icons';
 import { router, useFocusEffect } from 'expo-router';
-import { useCallback, useState } from 'react';
-import { ActivityIndicator, Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { useCallback, useEffect, useState } from 'react';
+import { ActivityIndicator, AppState, Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 export default function Habits() {
@@ -14,8 +14,21 @@ export default function Habits() {
   const [logs, setLogs] = useState<CheckIn[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
+  const [today, setToday] = useState(() => todayKey());
 
-  const load = async () => {
+  const syncToday = useCallback(() => {
+    const next = todayKey();
+    setToday((prev) => (prev === next ? prev : next));
+  }, []);
+
+  useEffect(() => {
+    const sub = AppState.addEventListener('change', (state) => {
+      if (state === 'active') syncToday();
+    });
+    return () => sub.remove();
+  }, [syncToday]);
+
+  const load = useCallback(async () => {
     setError('');
     try {
       const [nextHabits, nextLogs] = await Promise.all([listHabits(), listCheckIns()]);
@@ -26,9 +39,9 @@ export default function Habits() {
     } finally {
       setLoading(false);
     }
-  };
+  }, []);
 
-  useFocusEffect(useCallback(() => { void load(); }, []));
+  useFocusEffect(useCallback(() => { syncToday(); void load(); }, [load, syncToday]));
 
   return (
     <View style={styles.screen}>
@@ -68,7 +81,7 @@ export default function Habits() {
             <Text style={styles.stateText}>Add a habit and your progress will appear here.</Text>
           </View>
         ) : (
-          <HabitCardGrid habits={habits} logs={logs} onChanged={load} />
+          <HabitCardGrid habits={habits} logs={logs} onChanged={load} today={today} />
         )}
       </ScrollView>
       <Pressable

@@ -1,7 +1,7 @@
 import { TargetPeriod, deleteHabit, getHabit, saveHabit } from '@/db/habits';
 import { colors } from '@/theme/colors';
 import { fonts } from '@/theme/fonts';
-import { formatHabitFrequency, getHabitTarget } from '@/utils/habit-progress';
+import { TARGET_MAX_BY_PERIOD, formatHabitFrequency, getHabitTarget } from '@/utils/habit-progress';
 import { Feather } from '@expo/vector-icons';
 import { router } from 'expo-router';
 import { useEffect, useState } from 'react';
@@ -22,10 +22,17 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 const HABIT_SWATCHES = [colors.pink, colors.green, colors.blue, colors.yellow, colors.purple];
 
-const PERIOD_OPTIONS: { value: TargetPeriod; label: string; max: number; presets: number[] }[] = [
-  { value: 'day', label: 'Per Day', max: 30, presets: [1, 2, 3, 5, 8] },
-  { value: 'week', label: 'Per Week', max: 21, presets: [1, 2, 3, 5, 7] },
-  { value: 'month', label: 'Per Month', max: 60, presets: [1, 4, 10, 15, 20] },
+const PERIOD_OPTIONS: {
+  value: TargetPeriod;
+  label: string;
+  max: number;
+  presets: number[];
+  singular: string;
+  plural: string;
+}[] = [
+  { value: 'day', label: 'Per Day', max: TARGET_MAX_BY_PERIOD.day, presets: [1, 2, 3, 5, 8], singular: 'time', plural: 'times' },
+  { value: 'week', label: 'Per Week', max: TARGET_MAX_BY_PERIOD.week, presets: [1, 2, 3, 5, 7], singular: 'day', plural: 'days' },
+  { value: 'month', label: 'Per Month', max: TARGET_MAX_BY_PERIOD.month, presets: [1, 4, 10, 15, 20], singular: 'day', plural: 'days' },
 ];
 
 type HabitSheetProps = {
@@ -282,7 +289,7 @@ export function HabitSheet({ habitId }: HabitSheetProps) {
                 <View style={styles.stepperValueWrap}>
                   <Text style={styles.stepperCount}>{targetCount}</Text>
                   <Text style={styles.stepperUnit}>
-                    {targetCount === 1 ? 'time' : 'times'} / {targetPeriod}
+                    {targetCount === 1 ? activePeriodMeta.singular : activePeriodMeta.plural} / {targetPeriod}
                   </Text>
                 </View>
 
@@ -308,7 +315,7 @@ export function HabitSheet({ habitId }: HabitSheetProps) {
                     <Pressable
                       key={preset}
                       accessibilityRole="button"
-                      accessibilityLabel={`Set ${preset} ${preset === 1 ? 'time' : 'times'} per ${targetPeriod}`}
+                      accessibilityLabel={`Set ${preset} ${preset === 1 ? activePeriodMeta.singular : activePeriodMeta.plural} per ${targetPeriod}`}
                       accessibilityState={{ selected }}
                       onPress={() => setTargetCount(preset)}
                       style={({ pressed }) => [

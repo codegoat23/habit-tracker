@@ -3,6 +3,12 @@ import type { CheckIn, Habit, TargetPeriod } from '@/db/habits';
 const DAY_MS = 86400000;
 const WEEK_MS = 7 * DAY_MS;
 
+export const TARGET_MAX_BY_PERIOD: Record<TargetPeriod, number> = {
+  day: 30,
+  week: 7,
+  month: 31,
+};
+
 export type HabitTarget = {
   count: number;
   period: TargetPeriod;
@@ -18,7 +24,9 @@ export type PeriodProgress = {
   percent: number;
   label: string;
   shortLabel: string;
+  isDoneToday: boolean;
   isPeriodComplete: boolean;
+  isCheckInLocked: boolean;
 };
 
 export type HabitStreakResult = {
@@ -57,24 +65,45 @@ export function rgbaFor(color: string, alpha: number) {
   return `rgba(${parseInt(color.slice(1, 3), 16)}, ${parseInt(color.slice(3, 5), 16)}, ${parseInt(color.slice(5, 7), 16)}, ${alpha})`;
 }
 
+export function getMaxTargetCount(period: TargetPeriod) {
+  return TARGET_MAX_BY_PERIOD[period];
+}
+
+export function daysInMonth(year: number, monthIndex: number) {
+  return new Date(year, monthIndex + 1, 0).getDate();
+}
+
+export function getEffectivePeriodTarget(count: number, period: TargetPeriod, date: Date) {
+  if (period === 'month') {
+    return Math.min(count, daysInMonth(date.getFullYear(), date.getMonth()));
+  }
+  return count;
+}
+
 export function getHabitTarget(habit?: Pick<Habit, 'target_count' | 'target_period' | 'target_per_week'> | null): HabitTarget {
   const period: TargetPeriod =
     habit?.target_period === 'day' || habit?.target_period === 'week' || habit?.target_period === 'month'
       ? habit.target_period
       : 'week';
   const rawCount = habit?.target_count || habit?.target_per_week || 3;
-  const count = Math.min(99, Math.max(1, Math.round(rawCount)));
+  const max = getMaxTargetCount(period);
+  const count = Math.min(max, Math.max(1, Math.round(rawCount)));
   return { count, period };
 }
 
 export function formatHabitFrequency(count: number, period: TargetPeriod) {
-  const times = count === 1 ? '1 time' : `${count} times`;
-  const unit = period === 'day' ? 'a day' : period === 'week' ? 'a week' : 'a month';
-  return `${times} ${unit}`;
+  if (period === 'day') {
+    const times = count === 1 ? '1 time' : `${count} times`;
+    return `${times} a day`;
+  }
+  const days = count === 1 ? '1 day' : `${count} days`;
+  const unit = period === 'week' ? 'a week' : 'a month';
+  return `${days} ${unit}`;
 }
 
 export function getPeriodProgress(habit: Habit, habitLogs: CheckIn[], now = new Date()): PeriodProgress {
-  const { count: target, period } = getHabitTarget(habit);
+  const { count: baseTarget, period } = getHabitTarget(habit);
+  const target = getEffectivePeriodTarget(baseTarget, period, now);
   const today = dateKey(now);
   let todayCount = 0;
   let done = 0;
@@ -90,22 +119,29 @@ export function getPeriodProgress(habit: Habit, habitLogs: CheckIn[], now = new 
     weekEndDate.setDate(weekEndDate.getDate() + 6);
     const weekStart = dateKey(weekStartDate);
     const weekEnd = dateKey(weekEndDate);
+    const weekDays = new Set<string>();
     for (const log of habitLogs) {
       if (log.date === today) todayCount += 1;
-      if (log.date >= weekStart && log.date <= weekEnd) done += 1;
+      if (log.date >= weekStart && log.date <= weekEnd) weekDays.add(log.date);
     }
+    done = weekDays.size;
   } else {
     const currentMonth = monthKeyFromDate(now);
+    const monthDays = new Set<string>();
     for (const log of habitLogs) {
       if (log.date === today) todayCount += 1;
-      if (log.date.startsWith(currentMonth)) done += 1;
+      if (log.date.startsWith(currentMonth)) monthDays.add(log.date);
     }
+    done = monthDays.size;
   }
 
   const ratio = Math.min(1, done / target);
   const percent = Math.round(ratio * 100);
   const periodPhrase = period === 'day' ? 'today' : period === 'week' ? 'this week' : 'this month';
   const shortSuffix = period === 'day' ? 'today' : period === 'week' ? 'wk' : 'mo';
+  const isPeriodComplete = done >= target;
+  const isDoneToday = period === 'day' ? todayCount >= target : todayCount > 0;
+  const isCheckInLocked = period === 'day' ? false : isDoneToday || isPeriodComplete;
 
   return {
     done,
@@ -117,24 +153,36 @@ export function getPeriodProgress(habit: Habit, habitLogs: CheckIn[], now = new 
     percent,
     label: `${done} / ${target} ${periodPhrase}`,
     shortLabel: `${done}/${target} ${shortSuffix}`,
-    isPeriodComplete: done >= target,
+    isDoneToday,
+    isPeriodComplete,
+    isCheckInLocked,
   };
 }
 
 export function buildHeatmapIntensity(habit: Habit, habitLogs: CheckIn[]) {
   const { count: target, period } = getHabitTarget(habit);
   const countsByDay = new Map<string, number>();
-  const countsByWeek = new Map<string, number>();
-  const countsByMonth = new Map<string, number>();
+  const daysByWeek = new Map<string, Set<string>>();
+  const daysByMonth = new Map<string, Set<string>>();
 
   for (const log of habitLogs) {
     countsByDay.set(log.date, (countsByDay.get(log.date) ?? 0) + 1);
     if (period === 'week') {
       const wk = weekKeyFromString(log.date);
-      countsByWeek.set(wk, (countsByWeek.get(wk) ?? 0) + 1);
+      let weekSet = daysByWeek.get(wk);
+      if (!weekSet) {
+        weekSet = new Set<string>();
+        daysByWeek.set(wk, weekSet);
+      }
+      weekSet.add(log.date);
     } else if (period === 'month') {
       const mo = log.date.slice(0, 7);
-      countsByMonth.set(mo, (countsByMonth.get(mo) ?? 0) + 1);
+      let monthSet = daysByMonth.get(mo);
+      if (!monthSet) {
+        monthSet = new Set<string>();
+        daysByMonth.set(mo, monthSet);
+      }
+      monthSet.add(log.date);
     }
   }
 
@@ -144,13 +192,15 @@ export function buildHeatmapIntensity(habit: Habit, habitLogs: CheckIn[]) {
     if (dayCount <= 0) return 'rgba(255, 255, 255, 0.1)';
 
     let periodCount = dayCount;
+    let periodTarget = target;
     if (period === 'week') {
-      periodCount = countsByWeek.get(weekKeyFromDate(date)) ?? dayCount;
+      periodCount = daysByWeek.get(weekKeyFromDate(date))?.size ?? 1;
     } else if (period === 'month') {
-      periodCount = countsByMonth.get(key.slice(0, 7)) ?? dayCount;
+      periodCount = daysByMonth.get(key.slice(0, 7))?.size ?? 1;
+      periodTarget = getEffectivePeriodTarget(target, 'month', date);
     }
 
-    const ratio = Math.min(1, periodCount / target);
+    const ratio = Math.min(1, periodCount / periodTarget);
     const alpha = Number((0.26 + 0.74 * ratio).toFixed(3));
     return rgbaFor(accent, alpha);
   };
@@ -193,14 +243,19 @@ export function computeHabitStreak(habit: Habit | null, habitLogs: CheckIn[], no
   }
 
   if (period === 'week') {
-    const countsByWeek = new Map<string, number>();
+    const daysByWeek = new Map<string, Set<string>>();
     for (const log of habitLogs) {
       const wk = weekKeyFromString(log.date);
-      countsByWeek.set(wk, (countsByWeek.get(wk) ?? 0) + 1);
+      let weekSet = daysByWeek.get(wk);
+      if (!weekSet) {
+        weekSet = new Set<string>();
+        daysByWeek.set(wk, weekSet);
+      }
+      weekSet.add(log.date);
     }
     const qualifyingWeeks = new Set<string>();
-    for (const [wk, count] of countsByWeek) {
-      if (count >= target) qualifyingWeeks.add(wk);
+    for (const [wk, days] of daysByWeek) {
+      if (days.size >= target) qualifyingWeeks.add(wk);
     }
 
     const cursor = startOfWeek(now);
@@ -225,14 +280,24 @@ export function computeHabitStreak(habit: Habit | null, habitLogs: CheckIn[], no
     return { current, longest, unit: 'week', unitPlural: 'wks' };
   }
 
-  const countsByMonth = new Map<string, number>();
+  const daysByMonth = new Map<string, Set<string>>();
   for (const log of habitLogs) {
     const mo = log.date.slice(0, 7);
-    countsByMonth.set(mo, (countsByMonth.get(mo) ?? 0) + 1);
+    let monthSet = daysByMonth.get(mo);
+    if (!monthSet) {
+      monthSet = new Set<string>();
+      daysByMonth.set(mo, monthSet);
+    }
+    monthSet.add(log.date);
   }
   const qualifyingMonths = new Set<string>();
-  for (const [mo, count] of countsByMonth) {
-    if (count >= target) qualifyingMonths.add(mo);
+  for (const [mo, days] of daysByMonth) {
+    const [year, month] = mo.split('-').map(Number);
+    const monthTarget =
+      Number.isFinite(year) && Number.isFinite(month)
+        ? Math.min(target, daysInMonth(year, month - 1))
+        : target;
+    if (days.size >= monthTarget) qualifyingMonths.add(mo);
   }
 
   const cursor = new Date(now.getFullYear(), now.getMonth(), 1, 12);

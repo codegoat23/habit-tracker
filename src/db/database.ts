@@ -3,7 +3,7 @@ import { Platform } from 'react-native';
 
 let databasePromise: Promise<SQLiteDatabase> | undefined;
 
-const DB_VERSION = 5;
+const DB_VERSION = 6;
 
 export function getDatabase() {
   databasePromise ??= openDatabaseAsync('habits.db').then(async (db) => {
@@ -77,6 +77,8 @@ export function getDatabase() {
           }
 
           await db.execAsync(`
+            UPDATE habits SET target_count = 7 WHERE target_period = 'week' AND target_count > 7;
+            UPDATE habits SET target_count = 31 WHERE target_period = 'month' AND target_count > 31;
             CREATE INDEX IF NOT EXISTS check_ins_habit_date ON check_ins(habit_id,date);
             CREATE INDEX IF NOT EXISTS check_ins_habit_completed ON check_ins(habit_id,completed_at DESC);
             CREATE INDEX IF NOT EXISTS check_ins_date ON check_ins(date);

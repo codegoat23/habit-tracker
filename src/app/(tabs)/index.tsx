@@ -193,6 +193,7 @@ export default function Home() {
           onChanged={() => load()}
           showHeatmap={false}
           showProgress
+          today={today}
           width="100%"
         />
       );

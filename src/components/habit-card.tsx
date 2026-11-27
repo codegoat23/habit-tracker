@@ -1,4 +1,11 @@
-import { CheckIn, Habit, createCheckIn, deleteLatestCheckInForDate, todayKey } from '@/db/habits';
+import {
+  CheckIn,
+  Habit,
+  createCheckInIfAllowed,
+  deleteCheckInsForDate,
+  deleteLatestCheckInForDate,
+  todayKey,
+} from '@/db/habits';
 import { fonts } from '@/theme/fonts';
 import {
   buildHeatmapIntensity,
@@ -9,7 +16,7 @@ import {
 } from '@/utils/habit-progress';
 import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
 import { router } from 'expo-router';
-import { useMemo } from 'react';
+import { useMemo, useState } from 'react';
 import { Alert, Pressable, StyleSheet, Text, View, useWindowDimensions, type DimensionValue } from 'react-native';
 
 export { rgbaFor };
@@ -24,6 +31,7 @@ type HabitCardProps = {
   onChanged: () => Promise<void> | void;
   showHeatmap?: boolean;
   showProgress?: boolean;
+  today?: string;
   weeks?: WeekCell[][];
   width?: DimensionValue;
 };
@@ -34,37 +42,67 @@ export function HabitCard({
   onChanged,
   showHeatmap = true,
   showProgress = false,
+  today,
   weeks = [],
   width = '100%',
 }: HabitCardProps) {
-  const today = todayKey();
+  const activeToday = today ?? todayKey();
+  const referenceDate = useMemo(() => new Date(`${activeToday}T12:00:00`), [activeToday]);
+  const [busy, setBusy] = useState(false);
   const habitLogs = useMemo(() => logs.filter((log) => log.habit_id === habit.id), [logs, habit.id]);
-  const progress = useMemo(() => getPeriodProgress(habit, habitLogs), [habit, habitLogs]);
+  const progress = useMemo(() => getPeriodProgress(habit, habitLogs, referenceDate), [habit, habitLogs, referenceDate]);
   const intensity = useMemo(
     () => (showHeatmap ? buildHeatmapIntensity(habit, habitLogs) : null),
     [habit, habitLogs, showHeatmap],
   );
 
   const handleAddCheckIn = async () => {
+    if (busy || progress.isCheckInLocked) return;
+    setBusy(true);
     try {
-      await createCheckIn(habit.id, today);
-      await onChanged();
+      const created = await createCheckInIfAllowed(habit, activeToday);
+      if (created) {
+        await onChanged();
+      }
     } catch (cause) {
       Alert.alert('Could not update check-in', String(cause));
+    } finally {
+      setBusy(false);
     }
   };
 
   const handleUndoCheckIn = async () => {
+    if (busy) return;
+    setBusy(true);
     try {
-      await deleteLatestCheckInForDate(habit.id, today);
+      if (progress.period === 'day') {
+        await deleteLatestCheckInForDate(habit.id, activeToday);
+      } else {
+        await deleteCheckInsForDate(habit.id, activeToday);
+      }
       await onChanged();
     } catch (cause) {
       Alert.alert('Could not undo check-in', String(cause));
+    } finally {
+      setBusy(false);
     }
   };
 
   const showUndo = progress.todayCount > 0;
-  const isComplete = progress.isPeriodComplete;
+  const isPeriodComplete = progress.isPeriodComplete;
+  const showCheckedState = progress.period === 'day' ? isPeriodComplete : progress.isCheckInLocked;
+  const isCheckInDisabled = busy || progress.isCheckInLocked;
+
+  const checkinA11yLabel =
+    progress.period === 'day'
+      ? isPeriodComplete
+        ? `${habit.title} goal complete (${progress.label}). Tap to log an extra check-in.`
+        : `Check in ${habit.title} (${progress.label})`
+      : isPeriodComplete
+        ? `${habit.title} goal complete (${progress.label}).`
+        : progress.isDoneToday
+          ? `${habit.title} checked in for today (${progress.label}).`
+          : `Check in ${habit.title} (${progress.label})`;
 
   return (
     <View
@@ -89,11 +127,6 @@ export function HabitCard({
           <Text numberOfLines={1} style={[styles.habitName, !showHeatmap && styles.habitNameCompact]}>
             {habit.title}
           </Text>
-          {showHeatmap ? (
-            <Text style={[styles.compactGoalBadge, isComplete && { color: habit.color }]} numberOfLines={1}>
-              {progress.shortLabel}
-            </Text>
-          ) : null}
         </View>
 
         {showProgress ? (
@@ -149,7 +182,12 @@ export function HabitCard({
         {showUndo ? (
           <Pressable
             accessibilityRole="button"
-            accessibilityLabel={`Undo latest ${habit.title} check-in`}
+            accessibilityLabel={
+              progress.period === 'day'
+                ? `Undo latest ${habit.title} check-in`
+                : `Undo today's ${habit.title} check-in`
+            }
+            disabled={busy}
             onPress={() => void handleUndoCheckIn()}
             style={({ pressed }) => [styles.undoButton, pressed && styles.pressed]}
           >
@@ -159,20 +197,22 @@ export function HabitCard({
 
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel={
-            isComplete
-              ? `${habit.title} goal complete (${progress.label}). Tap to log an extra check-in.`
-              : `Check in ${habit.title} (${progress.label})`
-          }
+          accessibilityLabel={checkinA11yLabel}
+          accessibilityState={{ disabled: isCheckInDisabled }}
+          disabled={isCheckInDisabled}
           onPress={() => void handleAddCheckIn()}
           style={({ pressed }) => [
             styles.checkinButton,
-            { backgroundColor: isComplete ? 'rgba(255, 255, 255, 0.1)' : '#ffffff' },
-            pressed && styles.pressed,
+            { backgroundColor: showCheckedState ? 'rgba(255, 255, 255, 0.1)' : '#ffffff' },
+            showCheckedState && isPeriodComplete && {
+              borderWidth: StyleSheet.hairlineWidth,
+              borderColor: rgbaFor(habit.color, 0.35),
+            },
+            pressed && !isCheckInDisabled && styles.pressed,
           ]}
         >
-          {isComplete ? (
-            <Ionicons name="checkmark-circle" size={24} color="#ffffff" />
+          {showCheckedState ? (
+            <Ionicons name="checkmark-circle" size={24} color={isPeriodComplete ? habit.color : '#ffffff'} />
           ) : (
             <Text style={styles.checkinText}>Check-in</Text>
           )}
@@ -188,6 +228,7 @@ type HabitCardGridProps = {
   onChanged: () => Promise<void> | void;
   showHeatmap?: boolean;
   showProgress?: boolean;
+  today?: string;
 };
 
 export function HabitCardGrid({
@@ -196,24 +237,26 @@ export function HabitCardGrid({
   onChanged,
   showHeatmap = true,
   showProgress = false,
+  today,
 }: HabitCardGridProps) {
+  const activeToday = today ?? todayKey();
   const { width } = useWindowDimensions();
   const columns = width < 355 ? 1 : 2;
   const cardWidth: DimensionValue = columns === 1 ? '100%' : '48%';
 
   const weeks = useMemo(() => {
     if (!showHeatmap) return [];
-    const currentMonday = startOfWeek(new Date());
+    const currentMonday = startOfWeek(new Date(`${activeToday}T12:00:00`));
     const firstDay = new Date(currentMonday);
     firstDay.setDate(firstDay.getDate() - (WEEKS - 1) * 7);
-    const nowTime = Date.now();
     const weekCells: WeekCell[] = Array.from({ length: WEEKS * 7 }, (_, index) => {
       const date = new Date(firstDay);
       date.setDate(date.getDate() + index);
-      return { date, key: dateKey(date), future: date.getTime() > nowTime };
+      const key = dateKey(date);
+      return { date, key, future: key > activeToday };
     });
     return Array.from({ length: WEEKS }, (_, week) => weekCells.slice(week * 7, week * 7 + 7));
-  }, [showHeatmap]);
+  }, [showHeatmap, activeToday]);
 
   return (
     <View style={styles.grid}>
@@ -225,6 +268,7 @@ export function HabitCardGrid({
           onChanged={onChanged}
           showHeatmap={showHeatmap}
           showProgress={showProgress}
+          today={activeToday}
           weeks={weeks}
           width={cardWidth}
         />
@@ -284,12 +328,6 @@ const styles = StyleSheet.create({
   },
   habitNameCompact: {
     fontSize: 14,
-  },
-  compactGoalBadge: {
-    color: '#9c9ca3',
-    fontSize: 10.5,
-    fontFamily: fonts.medium,
-    fontVariant: ['tabular-nums'],
   },
   progressSection: {
     gap: 8,
