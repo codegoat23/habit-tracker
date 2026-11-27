@@ -1,11 +1,12 @@
+import { CheckIn, Habit, listCheckInsBetween, listHabits } from '@/db/habits';
+import { fonts } from '@/theme/fonts';
+import { getDailyCompletionContribution } from '@/utils/habit-progress';
+import { Feather, MaterialCommunityIcons } from '@expo/vector-icons';
+import { router, useFocusEffect } from 'expo-router';
 import React, { useCallback, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, Modal, Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
-import { Feather, MaterialCommunityIcons } from '@expo/vector-icons';
-import Svg, { Circle, Defs, LinearGradient, Path, Stop } from 'react-native-svg';
-import { router, useFocusEffect } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { Habit, CheckIn, listHabits, listCheckInsBetween } from '@/db/habits';
-import { fonts } from '@/theme/fonts';
+import Svg, { Circle, Defs, LinearGradient, Path, Stop } from 'react-native-svg';
 
 type Period = 'Week' | 'Month';
 const PERIODS: Period[] = ['Week', 'Month'];
@@ -109,28 +110,54 @@ export default function Analysis() {
     const previousDays = range.offset === 0 ? elapsedDays(range) : periodLength(previousRange);
     const average = activeDays ? logs.length / activeDays : 0;
     const previousAverage = previousDays ? previousLogs.length / previousDays : 0;
-    const averageRate = habits.length ? (logs.length / Math.max(1, activeDays * habits.length)) * 10 : 0;
-    const lastAverageRate = habits.length ? (previousLogs.length / Math.max(1, previousDays * habits.length)) * 10 : 0;
-    const dateMap = new Map<string, number>();
-    for (const log of logs) dateMap.set(log.date, (dateMap.get(log.date) ?? 0) + 1);
-    const points: DailyPoint[] = Array.from({ length: activeDays }, (_, index) => {
-      const date = new Date(range.start);
-      date.setDate(date.getDate() + index);
-      const key = dayKey(date);
-      const count = dateMap.get(key) ?? 0;
-      return { date, key, count, score: habits.length ? Math.min(10, (count / habits.length) * 10) : 0 };
-    });
-    const dailyAverage = points.length ? points.reduce((total, point) => total + point.score, 0) / points.length : 0;
+
+    const scoreForPeriod = (periodLogs: CheckIn[], start: Date, dayCount: number) => {
+      const countsByDateAndHabit = new Map<string, Map<string, number>>();
+      const totalByDate = new Map<string, number>();
+      for (const log of periodLogs) {
+        totalByDate.set(log.date, (totalByDate.get(log.date) ?? 0) + 1);
+        let habitMap = countsByDateAndHabit.get(log.date);
+        if (!habitMap) {
+          habitMap = new Map<string, number>();
+          countsByDateAndHabit.set(log.date, habitMap);
+        }
+        habitMap.set(log.habit_id, (habitMap.get(log.habit_id) ?? 0) + 1);
+      }
+
+      const dayPoints: DailyPoint[] = Array.from({ length: dayCount }, (_, index) => {
+        const date = new Date(start);
+        date.setDate(date.getDate() + index);
+        const key = dayKey(date);
+        const count = totalByDate.get(key) ?? 0;
+        const habitMap = countsByDateAndHabit.get(key);
+        let completionSum = 0;
+        if (habitMap && habits.length) {
+          for (const habit of habits) {
+            completionSum += getDailyCompletionContribution(habit, habitMap.get(habit.id) ?? 0);
+          }
+        }
+        const score = habits.length ? Math.min(10, (completionSum / habits.length) * 10) : 0;
+        return { date, key, count, score };
+      });
+      const avgScore = dayPoints.length
+        ? dayPoints.reduce((total, point) => total + point.score, 0) / dayPoints.length
+        : 0;
+      return { dayPoints, avgScore };
+    };
+
+    const currentSeries = scoreForPeriod(logs, range.start, activeDays);
+    const previousSeries = scoreForPeriod(previousLogs, previousRange.start, previousDays);
+
     return {
       average: Number.isFinite(average) ? average : 0,
       previousAverage: Number.isFinite(previousAverage) ? previousAverage : 0,
-      averageRate: Number.isFinite(dailyAverage) ? dailyAverage : 0,
-      lastAverageRate: Number.isFinite(lastAverageRate) ? lastAverageRate : 0,
+      averageRate: Number.isFinite(currentSeries.avgScore) ? currentSeries.avgScore : 0,
+      lastAverageRate: Number.isFinite(previousSeries.avgScore) ? previousSeries.avgScore : 0,
       total: logs.length,
       previousTotal: previousLogs.length,
-      points,
+      points: currentSeries.dayPoints,
     };
-  }, [logs, previousLogs, habits.length, range, previousRange]);
+  }, [logs, previousLogs, habits, range, previousRange]);
 
   const ranges = useMemo(() => Array.from({ length: 12 }, (_, index) => makeRange(period, index - 11)), [period]);
   const plotWidth = Math.max(250, screenWidth - 78);

@@ -1,43 +1,70 @@
-import React, { useMemo } from 'react';
-import { Alert, Pressable, StyleSheet, Text, View, useWindowDimensions, type DimensionValue } from 'react-native';
-import { Ionicons } from '@expo/vector-icons';
-import { router } from 'expo-router';
-import { CheckIn, Habit, createCheckIn, deleteCheckIn, todayKey } from '@/db/habits';
+import { CheckIn, Habit, createCheckIn, deleteLatestCheckInForDate, todayKey } from '@/db/habits';
 import { fonts } from '@/theme/fonts';
+import {
+  buildHeatmapIntensity,
+  dateKey,
+  getPeriodProgress,
+  rgbaFor,
+  startOfWeek,
+} from '@/utils/habit-progress';
+import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
+import { router } from 'expo-router';
+import { useMemo } from 'react';
+import { Alert, Pressable, StyleSheet, Text, View, useWindowDimensions, type DimensionValue } from 'react-native';
+
+export { rgbaFor };
 
 const WEEKS = 8;
 
 type WeekCell = { date: Date; key: string; future: boolean };
-
-function keyFor(date: Date) {
-  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
-}
-
-function mondayFor(date: Date) {
-  const start = new Date(date.getFullYear(), date.getMonth(), date.getDate());
-  start.setDate(start.getDate() - ((start.getDay() + 6) % 7));
-  return start;
-}
-
-export function rgbaFor(color: string, alpha: number) {
-  if (!/^#[\da-f]{6}$/i.test(color)) return `rgba(255, 255, 255, ${alpha})`;
-  return `rgba(${parseInt(color.slice(1, 3), 16)}, ${parseInt(color.slice(3, 5), 16)}, ${parseInt(color.slice(5, 7), 16)}, ${alpha})`;
-}
 
 type HabitCardProps = {
   habit: Habit;
   logs: CheckIn[];
   onChanged: () => Promise<void> | void;
   showHeatmap?: boolean;
+  showProgress?: boolean;
   weeks?: WeekCell[][];
   width?: DimensionValue;
 };
 
-export function HabitCard({ habit, logs, onChanged, showHeatmap = true, weeks = [], width = '100%' }: HabitCardProps) {
+export function HabitCard({
+  habit,
+  logs,
+  onChanged,
+  showHeatmap = true,
+  showProgress = false,
+  weeks = [],
+  width = '100%',
+}: HabitCardProps) {
   const today = todayKey();
-  const habitLogs = logs.filter((log) => log.habit_id === habit.id);
-  const loggedDays = new Set(habitLogs.map((log) => log.date));
-  const hasToday = loggedDays.has(today);
+  const habitLogs = useMemo(() => logs.filter((log) => log.habit_id === habit.id), [logs, habit.id]);
+  const progress = useMemo(() => getPeriodProgress(habit, habitLogs), [habit, habitLogs]);
+  const intensity = useMemo(
+    () => (showHeatmap ? buildHeatmapIntensity(habit, habitLogs) : null),
+    [habit, habitLogs, showHeatmap],
+  );
+
+  const handleAddCheckIn = async () => {
+    try {
+      await createCheckIn(habit.id, today);
+      await onChanged();
+    } catch (cause) {
+      Alert.alert('Could not update check-in', String(cause));
+    }
+  };
+
+  const handleUndoCheckIn = async () => {
+    try {
+      await deleteLatestCheckInForDate(habit.id, today);
+      await onChanged();
+    } catch (cause) {
+      Alert.alert('Could not undo check-in', String(cause));
+    }
+  };
+
+  const showUndo = progress.todayCount > 0;
+  const isComplete = progress.isPeriodComplete;
 
   return (
     <View
@@ -59,60 +86,98 @@ export function HabitCard({ habit, logs, onChanged, showHeatmap = true, weeks = 
       >
         <View style={styles.habitTitleRow}>
           <View style={[styles.colorMark, { backgroundColor: habit.color }]} />
-          <Text numberOfLines={1} style={[styles.habitName, !showHeatmap && styles.habitNameCompact]}>{habit.title}</Text>
+          <Text numberOfLines={1} style={[styles.habitName, !showHeatmap && styles.habitNameCompact]}>
+            {habit.title}
+          </Text>
+          {showHeatmap ? (
+            <Text style={[styles.compactGoalBadge, isComplete && { color: habit.color }]} numberOfLines={1}>
+              {progress.shortLabel}
+            </Text>
+          ) : null}
         </View>
-        {showHeatmap ? (
+
+        {showProgress ? (
+          <View style={styles.progressSection}>
+            <View style={styles.progressStatBlock}>
+              <Text
+                style={[styles.progressStatValue, { color: habit.color }]}
+                numberOfLines={1}
+                adjustsFontSizeToFit
+              >
+                {progress.done}/{progress.target}
+              </Text>
+              <Text style={styles.progressPeriod} numberOfLines={1}>
+                {progress.periodPhrase}
+              </Text>
+            </View>
+            <View style={styles.progressTrack}>
+              <View
+                style={[
+                  styles.progressFill,
+                  {
+                    width: `${progress.percent}%`,
+                    backgroundColor: habit.color,
+                  },
+                ]}
+              />
+            </View>
+          </View>
+        ) : null}
+
+        {showHeatmap && intensity ? (
           <View style={styles.heatmapColumns}>
             {weeks.map((week, weekIndex) => (
               <View key={weekIndex} style={styles.heatmapColumn}>
-                {week.map((day) => {
-                  const active = loggedDays.has(day.key);
-                  return (
-                    <View
-                      key={day.key}
-                      style={[
-                        styles.heatCell,
-                        {
-                          backgroundColor: day.future
-                            ? 'rgba(255, 255, 255, 0.05)'
-                            : active
-                              ? habit.color
-                              : 'rgba(255, 255, 255, 0.1)',
-                          opacity: active ? 0.76 + (day.date.getDate() % 3) * 0.1 : 1,
-                        },
-                      ]}
-                    />
-                  );
-                })}
+                {week.map((day) => (
+                  <View
+                    key={day.key}
+                    style={[
+                      styles.heatCell,
+                      {
+                        backgroundColor: intensity.getCellColor(day.date, day.key, day.future, habit.color),
+                      },
+                    ]}
+                  />
+                ))}
               </View>
             ))}
           </View>
         ) : null}
       </Pressable>
-      <Pressable
-        accessibilityRole="button"
-        accessibilityLabel={hasToday ? `Undo ${habit.title} check-in` : `Check in ${habit.title}`}
-        onPress={async () => {
-          try {
-            const todayLog = habitLogs.find((log) => log.date === today);
-            if (todayLog) await deleteCheckIn(todayLog.id);
-            else await createCheckIn(habit.id);
-            await onChanged();
-          } catch (cause) {
-            Alert.alert('Could not update check-in', String(cause));
+
+      <View style={styles.actionRow}>
+        {showUndo ? (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={`Undo latest ${habit.title} check-in`}
+            onPress={() => void handleUndoCheckIn()}
+            style={({ pressed }) => [styles.undoButton, pressed && styles.pressed]}
+          >
+            <MaterialCommunityIcons name="arrow-u-left-top" size={20} color="#f5f5f5" />
+          </Pressable>
+        ) : null}
+
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={
+            isComplete
+              ? `${habit.title} goal complete (${progress.label}). Tap to log an extra check-in.`
+              : `Check in ${habit.title} (${progress.label})`
           }
-        }}
-        style={[
-          styles.checkinButton,
-          { backgroundColor: hasToday ? 'rgba(255, 255, 255, 0.1)' : '#ffffff' },
-        ]}
-      >
-        {hasToday ? (
-          <Ionicons name="checkmark-circle" size={24} color="#ffffff" />
-        ) : (
-          <Text style={styles.checkinText}>Check-in</Text>
-        )}
-      </Pressable>
+          onPress={() => void handleAddCheckIn()}
+          style={({ pressed }) => [
+            styles.checkinButton,
+            { backgroundColor: isComplete ? 'rgba(255, 255, 255, 0.1)' : '#ffffff' },
+            pressed && styles.pressed,
+          ]}
+        >
+          {isComplete ? (
+            <Ionicons name="checkmark-circle" size={24} color="#ffffff" />
+          ) : (
+            <Text style={styles.checkinText}>Check-in</Text>
+          )}
+        </Pressable>
+      </View>
     </View>
   );
 }
@@ -122,23 +187,30 @@ type HabitCardGridProps = {
   logs: CheckIn[];
   onChanged: () => Promise<void> | void;
   showHeatmap?: boolean;
+  showProgress?: boolean;
 };
 
-export function HabitCardGrid({ habits, logs, onChanged, showHeatmap = true }: HabitCardGridProps) {
+export function HabitCardGrid({
+  habits,
+  logs,
+  onChanged,
+  showHeatmap = true,
+  showProgress = false,
+}: HabitCardGridProps) {
   const { width } = useWindowDimensions();
   const columns = width < 355 ? 1 : 2;
   const cardWidth: DimensionValue = columns === 1 ? '100%' : '48%';
 
   const weeks = useMemo(() => {
     if (!showHeatmap) return [];
-    const currentMonday = mondayFor(new Date());
+    const currentMonday = startOfWeek(new Date());
     const firstDay = new Date(currentMonday);
     firstDay.setDate(firstDay.getDate() - (WEEKS - 1) * 7);
     const nowTime = Date.now();
     const weekCells: WeekCell[] = Array.from({ length: WEEKS * 7 }, (_, index) => {
       const date = new Date(firstDay);
       date.setDate(date.getDate() + index);
-      return { date, key: keyFor(date), future: date.getTime() > nowTime };
+      return { date, key: dateKey(date), future: date.getTime() > nowTime };
     });
     return Array.from({ length: WEEKS }, (_, week) => weekCells.slice(week * 7, week * 7 + 7));
   }, [showHeatmap]);
@@ -152,6 +224,7 @@ export function HabitCardGrid({ habits, logs, onChanged, showHeatmap = true }: H
           logs={logs}
           onChanged={onChanged}
           showHeatmap={showHeatmap}
+          showProgress={showProgress}
           weeks={weeks}
           width={cardWidth}
         />
@@ -177,10 +250,10 @@ const styles = StyleSheet.create({
     gap: 10,
   },
   habitCardCompact: {
-    minHeight: 108,
+    minHeight: 186,
     padding: 6,
     justifyContent: 'space-between',
-    gap: 14,
+    gap: 12,
   },
   habitContent: {
     paddingTop: 8,
@@ -190,17 +263,18 @@ const styles = StyleSheet.create({
   habitContentCompact: {
     paddingTop: 10,
     paddingHorizontal: 10,
+    gap: 11,
   },
   habitTitleRow: {
     minHeight: 20,
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 8,
+    gap: 7,
   },
   colorMark: {
-    width: 12,
-    height: 12,
-    borderRadius: 6,
+    width: 11,
+    height: 11,
+    borderRadius: 5.5,
   },
   habitName: {
     flex: 1,
@@ -210,6 +284,40 @@ const styles = StyleSheet.create({
   },
   habitNameCompact: {
     fontSize: 14,
+  },
+  compactGoalBadge: {
+    color: '#9c9ca3',
+    fontSize: 10.5,
+    fontFamily: fonts.medium,
+    fontVariant: ['tabular-nums'],
+  },
+  progressSection: {
+    gap: 8,
+  },
+  progressStatBlock: {
+    gap: 2,
+  },
+  progressStatValue: {
+    fontSize: 48,
+    fontFamily: fonts.statNumber,
+    letterSpacing: -1.5,
+    fontVariant: ['tabular-nums'],
+  },
+  progressPeriod: {
+    color: '#a8a8b0',
+    fontSize: 12,
+    fontFamily: fonts.regular,
+  },
+  progressTrack: {
+    height: 6,
+    width: '100%',
+    borderRadius: 999,
+    backgroundColor: 'rgba(255, 255, 255, 0.12)',
+    overflow: 'hidden',
+  },
+  progressFill: {
+    height: '100%',
+    borderRadius: 999,
   },
   heatmapColumns: {
     minHeight: 112,
@@ -227,7 +335,21 @@ const styles = StyleSheet.create({
     flex: 1,
     borderRadius: 3,
   },
+  actionRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  undoButton: {
+    width: 44,
+    height: 44,
+    borderRadius: 22,
+    backgroundColor: 'rgba(255, 255, 255, 0.1)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
   checkinButton: {
+    flex: 1,
     height: 44,
     borderRadius: 999,
     alignItems: 'center',
@@ -237,5 +359,9 @@ const styles = StyleSheet.create({
     color: '#111111',
     fontSize: 13,
     fontFamily: fonts.bold,
+    fontVariant: ['tabular-nums'],
+  },
+  pressed: {
+    opacity: 0.74,
   },
 });

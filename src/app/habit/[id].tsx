@@ -1,19 +1,27 @@
 import { CheckIn, Habit, deleteHabit, getHabit, listCheckIns } from '@/db/habits';
+import { fonts } from '@/theme/fonts';
+import { Feather, Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
 import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, Alert, BackHandler, Pressable, SectionList, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
-import { Feather, Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
 import { GestureDetector, usePanGesture } from 'react-native-gesture-handler';
 import Animated, { Easing, useAnimatedStyle, useSharedValue, withSpring, withTiming } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { scheduleOnRN } from 'react-native-worklets';
-import { fonts } from '@/theme/fonts';
+import {
+  buildHeatmapIntensity,
+  computeHabitStreak,
+  dateKey,
+  formatHabitFrequency,
+  getHabitTarget,
+  getPeriodProgress,
+  rgbaFor,
+  startOfWeek,
+} from '@/utils/habit-progress';
 
 const BG = '#000000';
 const CARD = '#141414';
 const MUTED = '#888888';
-const DAY = 86400000;
-const WEEKLY_TARGET = 3;
 const weeksInView = 20;
 
 const monthYearFormatter = new Intl.DateTimeFormat(undefined, { month: 'long', year: 'numeric' });
@@ -25,14 +33,6 @@ const timeFormatter = new Intl.DateTimeFormat(undefined, { hour: 'numeric', minu
 type FormattedCheckIn = CheckIn & { shortDate: string; longDate: string; timeLabel: string };
 type MonthlyLogSection = { key: string; title: string; data: FormattedCheckIn[] };
 
-function dateKey(date: Date) {
-  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
-}
-function startOfWeek(date: Date) {
-  const day = new Date(date.getFullYear(), date.getMonth(), date.getDate());
-  day.setDate(day.getDate() - ((day.getDay() + 6) % 7));
-  return day;
-}
 function initialsIcon(title: string): keyof typeof MaterialCommunityIcons.glyphMap {
   const name = title.toLowerCase();
   if (/journal|read|book|write/.test(name)) return 'book-open-page-variant';
@@ -42,10 +42,6 @@ function initialsIcon(title: string): keyof typeof MaterialCommunityIcons.glyphM
   if (/sleep|bed/.test(name)) return 'sleep';
   if (/study|learn|course/.test(name)) return 'school-outline';
   return 'star-four-points-outline';
-}
-function rgbaFor(color: string, alpha: number) {
-  if (!/^#[\da-f]{6}$/i.test(color)) return `rgba(255, 255, 255, ${alpha})`;
-  return `rgba(${parseInt(color.slice(1, 3), 16)}, ${parseInt(color.slice(3, 5), 16)}, ${parseInt(color.slice(5, 7), 16)}, ${alpha})`;
 }
 function formatDate(value: string, formatter: Intl.DateTimeFormat) {
   const parsed = new Date(`${value}T12:00:00`);
@@ -162,7 +158,17 @@ export default function HabitDetail() {
         return;
       }
       loadedIdRef.current = id;
-      setHabit(stored ? { ...stored, target_per_week: stored.target_per_week || WEEKLY_TARGET } : null);
+      if (stored) {
+        const normalized = getHabitTarget(stored);
+        setHabit({
+          ...stored,
+          target_count: normalized.count,
+          target_period: normalized.period,
+          target_per_week: stored.target_per_week || normalized.count,
+        });
+      } else {
+        setHabit(null);
+      }
       setLogs(checkIns);
     } catch (cause) {
       if (isActive && !isActive()) return;
@@ -185,45 +191,21 @@ export default function HabitDetail() {
   }, [closeDetail, load]));
 
   const metrics = useMemo(() => {
-    const uniqueDaySet = new Set(logs.map((log) => log.date));
-    const uniqueDays = [...uniqueDaySet].sort((a, b) => b.localeCompare(a));
-    const today = new Date();
-    const todayString = dateKey(today);
-    let streak = 0;
-    const cursor = new Date(today.getFullYear(), today.getMonth(), today.getDate());
-    if (!uniqueDaySet.has(todayString)) cursor.setDate(cursor.getDate() - 1);
-    while (uniqueDaySet.has(dateKey(cursor))) {
-      streak += 1;
-      cursor.setDate(cursor.getDate() - 1);
-    }
-    let longest = 0;
-    let currentRun = 0;
-    let previousDay: Date | null = null;
-    for (let index = uniqueDays.length - 1; index >= 0; index -= 1) {
-      const day = new Date(`${uniqueDays[index]}T12:00:00`);
-      currentRun = previousDay && day.getTime() - previousDay.getTime() === DAY ? currentRun + 1 : 1;
-      longest = Math.max(longest, currentRun);
-      previousDay = day;
-    }
-    const weekStart = dateKey(startOfWeek(today));
-    let checkInsThisWeek = 0;
-    for (const day of uniqueDays) {
-      if (day < weekStart) break;
-      if (day <= todayString) checkInsThisWeek += 1;
-    }
-    const target = habit?.target_per_week || WEEKLY_TARGET;
-    const progress = Math.min(100, Math.round((checkInsThisWeek / target) * 100));
-    const averageTimestamp = logs.length ? logs.reduce((total, log) => total + new Date(log.completed_at).getTime(), 0) / logs.length : 0;
+    const streakInfo = computeHabitStreak(habit, logs);
+    const periodProgress = habit ? getPeriodProgress(habit, logs) : null;
+    const averageTimestamp = logs.length
+      ? logs.reduce((total, log) => total + new Date(log.completed_at).getTime(), 0) / logs.length
+      : 0;
     const avg = averageTimestamp ? new Date(averageTimestamp) : null;
     return {
-      streak,
-      longest,
+      streak: streakInfo.current,
+      longest: streakInfo.longest,
+      streakUnitPlural: streakInfo.unitPlural,
       count: logs.length,
-      progress,
+      progress: periodProgress?.percent ?? 0,
+      progressLabel: periodProgress?.label ?? '0 / 3 this week',
       avgTime: avg ? timeFormatter.format(avg) : '—',
       avgDate: avg ? shortDateFormatter.format(avg) : 'No check-ins yet',
-      doneThisWeek: checkInsThisWeek,
-      target,
     };
   }, [habit, logs]);
 
@@ -233,20 +215,28 @@ export default function HabitDetail() {
     newestStart.setDate(newestStart.getDate() + monthOffset * 28);
     const oldest = new Date(newestStart);
     oldest.setDate(oldest.getDate() - (weeksInView - 1) * 7);
-    const days = new Set(logs.map((log) => log.date));
+    const accent = habit?.color || '#f4435d';
+    const intensity = habit ? buildHeatmapIntensity(habit, logs) : null;
     const weeks = Array.from({ length: weeksInView }, (_, week) =>
       Array.from({ length: 7 }, (_, dayOffset) => {
         const date = new Date(oldest);
         date.setDate(date.getDate() + week * 7 + dayOffset);
         const key = dateKey(date);
-        const done = days.has(key);
-        return { key, done, future: date > today, opacity: done ? 0.76 + ((date.getDate() % 3) * 0.1) : 1 };
+        const future = date > today;
+        return {
+          key,
+          color: intensity
+            ? intensity.getCellColor(date, key, future, accent)
+            : future
+              ? 'rgba(255, 255, 255, 0.05)'
+              : 'rgba(255, 255, 255, 0.1)',
+        };
       }),
     );
     const last = new Date(oldest);
     last.setDate(last.getDate() + weeksInView * 7 - 1);
     return { weeks, range: `${shortDateYearFormatter.format(oldest)} — ${shortDateYearFormatter.format(last)}` };
-  }, [logs, monthOffset]);
+  }, [habit, logs, monthOffset]);
 
   const monthlyLogs = useMemo<MonthlyLogSection[]>(() => {
     const groups = new Map<string, MonthlyLogSection>();
@@ -279,6 +269,8 @@ export default function HabitDetail() {
     const accent = habit.color || '#f4435d';
     const icon = initialsIcon(habit.title);
     const started = formatDate(habit.created_at.slice(0, 10), shortDateFormatter);
+    const targetInfo = getHabitTarget(habit);
+    const frequencyLabel = formatHabitFrequency(targetInfo.count, targetInfo.period);
 
     const metricCard = (key: string, label: string, value: string, foot: React.ReactNode, glyph: React.ReactNode, valueSize = 48) => (
       <View key={key} style={styles.metricCard}>
@@ -305,6 +297,7 @@ export default function HabitDetail() {
               <Pressable accessibilityRole="button" accessibilityLabel="Edit habit" onPress={() => router.push(`/habit/edit/${habit.id}`)} style={styles.headerButton}><Feather name="edit-2" size={19} color="#dedede" /></Pressable>
               <View style={styles.titleBlock}>
                 <View style={styles.titleLine}><MaterialCommunityIcons name={icon} size={25} color={accent} /><Text numberOfLines={1} style={styles.title}>{habit.title}</Text></View>
+                <Text numberOfLines={1} style={styles.subtitle}>{frequencyLabel}</Text>
               </View>
               <Pressable accessibilityRole="button" accessibilityLabel="Close habit details" onPress={closeDetail} style={styles.headerButton}><Feather name="x" size={23} color="#dedede" /></Pressable>
             </View>
@@ -314,7 +307,7 @@ export default function HabitDetail() {
                 <View style={styles.weekdayColumn}>{['M', 'T', 'W', 'T', 'F', 'S', 'S'].map((day, index) => <Text key={`${day}-${index}`} style={styles.weekday}>{day}</Text>)}</View>
                 <View style={styles.weeksGrid}>{heatmap.weeks.map((week, weekIndex) => (
                   <View key={weekIndex} style={styles.weekColumn}>{week.map((cell) => (
-                    <View key={cell.key} style={[styles.heatCell, { backgroundColor: cell.future ? 'rgba(255, 255, 255, 0.05)' : cell.done ? accent : 'rgba(255, 255, 255, 0.1)', opacity: cell.opacity }]} />
+                    <View key={cell.key} style={[styles.heatCell, { backgroundColor: cell.color }]} />
                   ))}</View>
                 ))}</View>
               </View>
@@ -326,10 +319,10 @@ export default function HabitDetail() {
             </View>
 
             <View style={styles.metricsGrid}>
-              {metricCard('streak', 'Streak', String(metrics.streak), <>Longest <Text style={styles.metricFootValue}>{metrics.longest}</Text></>, <Ionicons name="flame" size={17} color="#f2f2f2" />)}
+              {metricCard('streak', 'Streak', String(metrics.streak), <>Longest <Text style={styles.metricFootValue}>{metrics.longest} {metrics.streakUnitPlural}</Text></>, <Ionicons name="flame" size={17} color="#f2f2f2" />)}
               {metricCard('total', 'Total Check-Ins', String(metrics.count), <>Started <Text style={styles.metricFootValue}>{started}</Text></>, <MaterialCommunityIcons name="format-list-checks" size={17} color="#f2f2f2" />)}
               {metricCard('time', 'Avg. Log Time', metrics.avgTime, metrics.avgDate, <Feather name="clock" size={16} color="#f2f2f2" />, 40)}
-              {metricCard('progress', 'Goal Progress', `${metrics.progress}%`, null, <Feather name="target" size={17} color="#f2f2f2" />)}
+              {metricCard('progress', 'Goal Progress', `${metrics.progress}%`, metrics.progressLabel, <Feather name="target" size={17} color="#f2f2f2" />)}
             </View>
 
             <View style={styles.recordsHeader}><Text style={styles.recordsTitle}>Records</Text></View>
@@ -373,7 +366,7 @@ const styles = StyleSheet.create({
   overlay: { flex: 1, backgroundColor: 'transparent' },
   backdrop: { backgroundColor: '#000000' },
   screen: { flex: 1, backgroundColor: BG }, content: { paddingHorizontal: 18 }, listHeader: { gap: 19, marginBottom: 19 }, center: { flex: 1, backgroundColor: BG, alignItems: 'center', justifyContent: 'center', gap: 12 }, stateTitle: { color: '#fff', fontSize: 19, fontFamily: fonts.semibold }, stateText: { color: MUTED, fontSize: 14, fontFamily: fonts.regular, textAlign: 'center' }, retry: { paddingHorizontal: 18, paddingVertical: 11, borderRadius: 22, backgroundColor: CARD }, retryText: { color: '#fff', fontFamily: fonts.semibold },
-  header: { minHeight: 76, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12, marginBottom: 2 }, headerButton: { width: 48, height: 48, borderRadius: 24, backgroundColor: '#202022', alignItems: 'center', justifyContent: 'center' }, titleBlock: { flex: 1, alignItems: 'center', gap: 4 }, titleLine: { maxWidth: '100%', flexDirection: 'row', alignItems: 'center', gap: 8 }, title: { color: '#f6f6f6', fontSize: 19, fontFamily: fonts.medium, flexShrink: 1 },
+  header: { minHeight: 76, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12, marginBottom: 2 }, headerButton: { width: 48, height: 48, borderRadius: 24, backgroundColor: '#202022', alignItems: 'center', justifyContent: 'center' }, titleBlock: { flex: 1, alignItems: 'center', gap: 2 }, titleLine: { maxWidth: '100%', flexDirection: 'row', alignItems: 'center', gap: 8 }, title: { color: '#f6f6f6', fontSize: 19, fontFamily: fonts.medium, flexShrink: 1 }, subtitle: { color: MUTED, fontSize: 12, fontFamily: fonts.regular },
   heatCard: { padding: 16, paddingTop: 18, paddingBottom: 13, borderRadius: 26, borderWidth: 0.5, backgroundColor: '#0b0b0d', overflow: 'hidden', gap: 14 }, heatGrid: { flexDirection: 'row', gap: 10 }, weekdayColumn: { justifyContent: 'space-between', paddingVertical: 1, width: 14 }, weekday: { color: '#d5cbd0', fontSize: 11, fontFamily: fonts.regular, height: 13, textAlign: 'center' }, weeksGrid: { flex: 1, flexDirection: 'row', justifyContent: 'space-between', gap: 3 }, weekColumn: { flex: 1, justifyContent: 'space-between', gap: 4 }, heatCell: { width: '100%', aspectRatio: 1, borderRadius: 3 }, rangeRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 6 }, rangeButton: { width: 34, height: 34, borderRadius: 17, backgroundColor: '#27161d', alignItems: 'center', justifyContent: 'center' }, rangeText: { color: '#f1e8ec', fontSize: 12, fontFamily: fonts.regular, flex: 1, textAlign: 'center' }, disabled: { opacity: 0.35 },
   metricsGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 12 }, metricCard: { width: '48%', flexGrow: 1, flexBasis: '46%', minHeight: 186, padding: 18, borderRadius: 28, backgroundColor: 'transparent', backgroundImage: 'radial-gradient(circle at center, rgba(255, 255, 255, 0) 25%, rgba(255, 255, 255, 0.05) 62%, rgba(255, 255, 255, 0.14) 100%)', overflow: 'hidden', justifyContent: 'space-between', gap: 7, borderWidth: StyleSheet.hairlineWidth, borderColor: 'rgba(255, 255, 255, 0.12)' }, metricTitle: { flexDirection: 'row', alignItems: 'center', gap: 7 }, metricLabel: { color: '#f2f2f2', fontSize: 13, fontFamily: fonts.regular, flexShrink: 1 }, metricValue: { fontFamily: fonts.statNumber, letterSpacing: -1.5, fontVariant: ['tabular-nums'] }, metricFoot: { color: MUTED, fontSize: 12, fontFamily: fonts.regular }, metricFootValue: { color: '#ffffff', fontFamily: fonts.regular }, progressTrack: { height: 6, width: '100%', borderRadius: 4, backgroundColor: '#353535', overflow: 'hidden', marginTop: 2 }, progressFill: { height: '100%', borderRadius: 4 },
   recordsHeader: { flexDirection: 'row', alignItems: 'center', marginTop: 4 }, recordsTitle: { color: '#fafafa', fontSize: 18, fontFamily: fonts.semibold }, monthHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 2, paddingVertical: 3, marginBottom: 7 }, monthHeaderSpaced: { marginTop: 12 }, monthTitle: { color: '#888', fontSize: 17, fontFamily: fonts.regular }, monthCount: { minWidth: 28, height: 25, paddingHorizontal: 8, borderRadius: 14, backgroundColor: '#f1f1f1', alignItems: 'center', justifyContent: 'center' }, monthCountText: { color: '#111', fontSize: 12, fontFamily: fonts.semibold }, recordRow: { minHeight: 57, paddingHorizontal: 17, marginBottom: 7, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', backgroundColor: CARD, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: '#292929' }, recordLast: { borderBottomWidth: 0, borderBottomLeftRadius: 17, borderBottomRightRadius: 17 }, recordDate: { flexDirection: 'row', alignItems: 'center', gap: 11 }, recordDot: { width: 7, height: 7, borderRadius: 4 }, recordDay: { color: '#f0f0f0', fontSize: 15, fontFamily: fonts.regular }, recordTime: { color: MUTED, fontSize: 14, fontFamily: fonts.regular, fontVariant: ['tabular-nums'] }, emptyRecords: { padding: 20, gap: 6, backgroundColor: CARD, borderRadius: 20 }, emptyTitle: { color: '#eee', fontSize: 16, fontFamily: fonts.semibold }, emptyText: { color: MUTED, fontSize: 13, lineHeight: 19, fontFamily: fonts.regular }, actions: { flexDirection: 'row', gap: 10, paddingTop: 3 }, actionButton: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, flex: 1, padding: 13, backgroundColor: CARD, borderRadius: 16 }, actionText: { color: '#eee', fontSize: 13, fontFamily: fonts.medium },

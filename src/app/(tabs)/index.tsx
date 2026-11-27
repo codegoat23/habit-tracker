@@ -1,5 +1,16 @@
-import React, { useCallback, useMemo, useState } from 'react';
+import { HabitCard, rgbaFor } from '@/components/habit-card';
+import { NoteSheetModal } from '@/components/note-sheet-modal';
+import { getDailyMotivation } from '@/constants/daily-motivations';
+import { DEFAULT_MASCOT_ID, DEFAULT_USER_NAME, getMascot } from '@/constants/mascots';
+import { CheckIn, Habit, Note, getSetting, listCheckIns, listHabits, listNotes } from '@/db/habits';
+import { colors } from '@/theme/colors';
+import { fonts } from '@/theme/fonts';
+import { Feather, Ionicons } from '@expo/vector-icons';
+import { Image } from 'expo-image';
+import { router, useFocusEffect } from 'expo-router';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
+  AppState,
   Modal,
   Pressable,
   RefreshControl,
@@ -9,16 +20,7 @@ import {
   View,
   useWindowDimensions,
 } from 'react-native';
-import { Feather, Ionicons } from '@expo/vector-icons';
-import { Image } from 'expo-image';
-import { router, useFocusEffect } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { HabitCard, rgbaFor } from '@/components/habit-card';
-import { NoteSheetModal } from '@/components/note-sheet-modal';
-import { DEFAULT_MASCOT_ID, DEFAULT_USER_NAME, getMascot } from '@/constants/mascots';
-import { CheckIn, Habit, Note, getSetting, listCheckIns, listHabits, listNotes } from '@/db/habits';
-import { colors } from '@/theme/colors';
-import { fonts } from '@/theme/fonts';
 
 type GridItem =
   | { kind: 'habit'; key: string; habit: Habit; estimatedHeight: number }
@@ -73,6 +75,19 @@ export default function Home() {
   const [addMenuOpen, setAddMenuOpen] = useState(false);
   const [noteModalOpen, setNoteModalOpen] = useState(false);
   const [editingNote, setEditingNote] = useState<Note | null>(null);
+  const [today, setToday] = useState(() => dateKey(new Date()));
+
+  const syncToday = useCallback(() => {
+    const next = dateKey(new Date());
+    setToday((prev) => (prev === next ? prev : next));
+  }, []);
+
+  useEffect(() => {
+    const sub = AppState.addEventListener('change', (state) => {
+      if (state === 'active') syncToday();
+    });
+    return () => sub.remove();
+  }, [syncToday]);
 
   const load = useCallback(async (showSpinner = false) => {
     if (showSpinner) setRefreshing(true);
@@ -96,7 +111,12 @@ export default function Home() {
     }
   }, []);
 
-  useFocusEffect(useCallback(() => { void load(); }, [load]));
+  useFocusEffect(useCallback(() => { syncToday(); void load(); }, [load, syncToday]));
+
+  const dailyMotivation = useMemo(
+    () => getDailyMotivation(new Date(`${today}T12:00:00`)),
+    [today],
+  );
 
   const streak = computeStreak(logs.map((log) => log.date));
   const mascot = getMascot(mascotId);
@@ -115,7 +135,7 @@ export default function Home() {
         kind: 'habit' as const,
         key: `habit-${habit.id}`,
         habit,
-        estimatedHeight: 112,
+        estimatedHeight: 190,
       })),
       ...notes.map((note) => ({
         kind: 'note' as const,
@@ -172,6 +192,7 @@ export default function Home() {
           logs={logs}
           onChanged={() => load()}
           showHeatmap={false}
+          showProgress
           width="100%"
         />
       );
@@ -190,9 +211,9 @@ export default function Home() {
           styles.noteCard,
           hasAccent
             ? {
-                borderColor: rgbaFor(note.color, 0.24),
-                backgroundImage: `linear-gradient(180deg, ${rgbaFor(note.color, 0.05)} 0%, ${rgbaFor(note.color, 0.14)} 100%)`,
-              }
+              borderColor: rgbaFor(note.color, 0.24),
+              backgroundImage: `linear-gradient(180deg, ${rgbaFor(note.color, 0.05)} 0%, ${rgbaFor(note.color, 0.14)} 100%)`,
+            }
             : null,
           pressed && styles.pressed,
         ]}
@@ -273,6 +294,9 @@ export default function Home() {
               style={{ width: mascotSize, height: mascotSize }}
             />
           </View>
+          <Text accessibilityRole="header" style={styles.motivationHeader}>
+            {dailyMotivation}
+          </Text>
         </View>
 
         <View style={styles.cardsSection}>
@@ -434,6 +458,16 @@ const styles = StyleSheet.create({
     marginTop: 8,
     alignItems: 'center',
     justifyContent: 'center',
+  },
+  motivationHeader: {
+    color: '#f5f5f5',
+    fontSize: 20,
+    lineHeight: 26,
+    fontFamily: fonts.semibold,
+    letterSpacing: -0.3,
+    textAlign: 'center',
+    marginTop: 12,
+    paddingHorizontal: 12,
   },
   cardsSection: {
     marginTop: 16,

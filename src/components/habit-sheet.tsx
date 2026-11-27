@@ -1,4 +1,10 @@
-import React, { useEffect, useState } from 'react';
+import { TargetPeriod, deleteHabit, getHabit, saveHabit } from '@/db/habits';
+import { colors } from '@/theme/colors';
+import { fonts } from '@/theme/fonts';
+import { formatHabitFrequency, getHabitTarget } from '@/utils/habit-progress';
+import { Feather } from '@expo/vector-icons';
+import { router } from 'expo-router';
+import { useEffect, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
@@ -12,15 +18,15 @@ import {
   View,
   useWindowDimensions,
 } from 'react-native';
-import { Feather } from '@expo/vector-icons';
-import { router } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { deleteHabit, getHabit, saveHabit } from '@/db/habits';
-import { colors } from '@/theme/colors';
-import { fonts } from '@/theme/fonts';
 
 const HABIT_SWATCHES = [colors.pink, colors.green, colors.blue, colors.yellow, colors.purple];
-const WEEKLY_GOALS = [1, 2, 3, 4, 5, 6, 7];
+
+const PERIOD_OPTIONS: { value: TargetPeriod; label: string; max: number; presets: number[] }[] = [
+  { value: 'day', label: 'Per Day', max: 30, presets: [1, 2, 3, 5, 8] },
+  { value: 'week', label: 'Per Week', max: 21, presets: [1, 2, 3, 5, 7] },
+  { value: 'month', label: 'Per Month', max: 60, presets: [1, 4, 10, 15, 20] },
+];
 
 type HabitSheetProps = {
   habitId?: string;
@@ -33,7 +39,8 @@ export function HabitSheet({ habitId }: HabitSheetProps) {
   const [title, setTitle] = useState('');
   const [description, setDescription] = useState('');
   const [color, setColor] = useState(colors.pink);
-  const [targetPerWeek, setTargetPerWeek] = useState(3);
+  const [targetPeriod, setTargetPeriod] = useState<TargetPeriod>('day');
+  const [targetCount, setTargetCount] = useState(1);
   const [loading, setLoading] = useState(isEditing);
   const [busy, setBusy] = useState(false);
   const [keyboardHeight, setKeyboardHeight] = useState(0);
@@ -64,10 +71,12 @@ export function HabitSheet({ habitId }: HabitSheetProps) {
       .then((habit) => {
         if (!active) return;
         if (habit) {
+          const target = getHabitTarget(habit);
           setTitle(habit.title);
           setDescription(habit.description);
           setColor(habit.color || colors.pink);
-          setTargetPerWeek(Math.min(7, Math.max(1, habit.target_per_week || 3)));
+          setTargetPeriod(target.period);
+          setTargetCount(target.count);
         }
       })
       .catch((cause) => {
@@ -81,6 +90,18 @@ export function HabitSheet({ habitId }: HabitSheetProps) {
     };
   }, [habitId]);
 
+  const activePeriodMeta = PERIOD_OPTIONS.find((option) => option.value === targetPeriod) ?? PERIOD_OPTIONS[0];
+
+  const handleSelectPeriod = (nextPeriod: TargetPeriod) => {
+    const meta = PERIOD_OPTIONS.find((option) => option.value === nextPeriod) ?? PERIOD_OPTIONS[0];
+    setTargetPeriod(nextPeriod);
+    setTargetCount((current) => Math.min(meta.max, Math.max(1, current)));
+  };
+
+  const adjustCount = (delta: number) => {
+    setTargetCount((current) => Math.min(activePeriodMeta.max, Math.max(1, current + delta)));
+  };
+
   const handleClose = () => {
     Keyboard.dismiss();
     router.back();
@@ -93,7 +114,16 @@ export function HabitSheet({ habitId }: HabitSheetProps) {
     }
     setBusy(true);
     try {
-      await saveHabit({ title, description, color, target_per_week: targetPerWeek }, habitId);
+      await saveHabit(
+        {
+          title,
+          description,
+          color,
+          target_count: targetCount,
+          target_period: targetPeriod,
+        },
+        habitId,
+      );
       Keyboard.dismiss();
       router.back();
     } catch (cause) {
@@ -129,7 +159,7 @@ export function HabitSheet({ habitId }: HabitSheetProps) {
     ]);
   };
 
-  const preferredHeight = Math.max(430, Math.min(580, Math.round(screenHeight * 0.62)));
+  const preferredHeight = Math.max(470, Math.min(620, Math.round(screenHeight * 0.66)));
   const maxHeightAboveKeyboard = Math.max(300, screenHeight - keyboardHeight - insets.top - 16);
   const sheetHeight = Math.min(preferredHeight, maxHeightAboveKeyboard);
 
@@ -207,24 +237,87 @@ export function HabitSheet({ habitId }: HabitSheetProps) {
             />
 
             <View style={styles.goalSection}>
-              <Text style={styles.sectionLabel}>Weekly goal</Text>
-              <View style={styles.goalRow}>
-                {WEEKLY_GOALS.map((days) => {
-                  const selected = targetPerWeek === days;
+              <View style={styles.goalHeaderRow}>
+                <Text style={styles.sectionLabel}>Frequency</Text>
+                <Text style={[styles.goalSummary, { color }]}>{formatHabitFrequency(targetCount, targetPeriod)}</Text>
+              </View>
+
+              <View style={styles.periodSegment}>
+                {PERIOD_OPTIONS.map((option) => {
+                  const selected = targetPeriod === option.value;
                   return (
                     <Pressable
-                      key={days}
+                      key={option.value}
                       accessibilityRole="button"
-                      accessibilityLabel={`${days} ${days === 1 ? 'day' : 'days'} per week`}
+                      accessibilityLabel={option.label}
                       accessibilityState={{ selected }}
-                      onPress={() => setTargetPerWeek(days)}
+                      onPress={() => handleSelectPeriod(option.value)}
+                      style={({ pressed }) => [
+                        styles.periodButton,
+                        selected && { backgroundColor: color },
+                        pressed && styles.pressed,
+                      ]}
+                    >
+                      <Text style={[styles.periodLabel, selected && styles.periodLabelActive]}>{option.label}</Text>
+                    </Pressable>
+                  );
+                })}
+              </View>
+
+              <View style={styles.stepperRow}>
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel="Decrease target count"
+                  disabled={targetCount <= 1}
+                  onPress={() => adjustCount(-1)}
+                  style={({ pressed }) => [
+                    styles.stepperButton,
+                    targetCount <= 1 && styles.disabled,
+                    pressed && styles.pressed,
+                  ]}
+                >
+                  <Feather name="minus" size={17} color="#f5f5f5" />
+                </Pressable>
+
+                <View style={styles.stepperValueWrap}>
+                  <Text style={styles.stepperCount}>{targetCount}</Text>
+                  <Text style={styles.stepperUnit}>
+                    {targetCount === 1 ? 'time' : 'times'} / {targetPeriod}
+                  </Text>
+                </View>
+
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel="Increase target count"
+                  disabled={targetCount >= activePeriodMeta.max}
+                  onPress={() => adjustCount(1)}
+                  style={({ pressed }) => [
+                    styles.stepperButton,
+                    targetCount >= activePeriodMeta.max && styles.disabled,
+                    pressed && styles.pressed,
+                  ]}
+                >
+                  <Feather name="plus" size={17} color="#f5f5f5" />
+                </Pressable>
+              </View>
+
+              <View style={styles.goalRow}>
+                {activePeriodMeta.presets.map((preset) => {
+                  const selected = targetCount === preset;
+                  return (
+                    <Pressable
+                      key={preset}
+                      accessibilityRole="button"
+                      accessibilityLabel={`Set ${preset} ${preset === 1 ? 'time' : 'times'} per ${targetPeriod}`}
+                      accessibilityState={{ selected }}
+                      onPress={() => setTargetCount(preset)}
                       style={({ pressed }) => [
                         styles.goalPill,
                         selected && { backgroundColor: color, borderColor: color },
                         pressed && styles.pressed,
                       ]}
                     >
-                      <Text style={[styles.goalText, selected && styles.goalTextActive]}>{days}</Text>
+                      <Text style={[styles.goalText, selected && styles.goalTextActive]}>{preset}</Text>
                     </Pressable>
                   );
                 })}
@@ -332,7 +425,7 @@ const styles = StyleSheet.create({
   formContent: {
     flexGrow: 1,
     gap: 12,
-    paddingBottom: 4,
+    paddingBottom: 6,
   },
   titleInput: {
     color: '#f5f5f5',
@@ -346,11 +439,10 @@ const styles = StyleSheet.create({
     paddingVertical: 12,
   },
   descriptionInput: {
-    flex: 1,
-    minHeight: 86,
+    minHeight: 74,
     color: '#f5f5f5',
     fontSize: 15,
-    lineHeight: 22,
+    lineHeight: 21,
     fontFamily: fonts.regular,
     backgroundColor: '#1d1d20',
     borderRadius: 18,
@@ -360,11 +452,80 @@ const styles = StyleSheet.create({
     paddingVertical: 12,
   },
   goalSection: {
-    gap: 8,
+    gap: 10,
+  },
+  goalHeaderRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
   },
   sectionLabel: {
     color: '#9a9aa0',
     fontSize: 12,
+    fontFamily: fonts.medium,
+  },
+  goalSummary: {
+    fontSize: 12,
+    fontFamily: fonts.semibold,
+  },
+  periodSegment: {
+    flexDirection: 'row',
+    padding: 4,
+    gap: 4,
+    borderRadius: 14,
+    backgroundColor: '#1d1d20',
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: 'rgba(255, 255, 255, 0.08)',
+  },
+  periodButton: {
+    flex: 1,
+    height: 34,
+    borderRadius: 10,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  periodLabel: {
+    color: '#a8a8b0',
+    fontSize: 13,
+    fontFamily: fonts.medium,
+  },
+  periodLabelActive: {
+    color: '#111111',
+    fontFamily: fonts.bold,
+  },
+  stepperRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: 6,
+    paddingVertical: 6,
+    borderRadius: 15,
+    backgroundColor: '#1d1d20',
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: 'rgba(255, 255, 255, 0.08)',
+  },
+  stepperButton: {
+    width: 38,
+    height: 38,
+    borderRadius: 12,
+    backgroundColor: '#28282c',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  stepperValueWrap: {
+    flexDirection: 'row',
+    alignItems: 'baseline',
+    gap: 6,
+  },
+  stepperCount: {
+    color: '#ffffff',
+    fontSize: 20,
+    fontFamily: fonts.bold,
+    fontVariant: ['tabular-nums'],
+  },
+  stepperUnit: {
+    color: '#9a9aa0',
+    fontSize: 13,
     fontFamily: fonts.medium,
   },
   goalRow: {
@@ -373,7 +534,7 @@ const styles = StyleSheet.create({
   },
   goalPill: {
     flex: 1,
-    height: 38,
+    height: 36,
     borderRadius: 12,
     backgroundColor: '#1d1d20',
     borderWidth: StyleSheet.hairlineWidth,
@@ -383,7 +544,7 @@ const styles = StyleSheet.create({
   },
   goalText: {
     color: '#c8c8ce',
-    fontSize: 14,
+    fontSize: 13,
     fontFamily: fonts.semibold,
     fontVariant: ['tabular-nums'],
   },
@@ -425,6 +586,6 @@ const styles = StyleSheet.create({
     opacity: 0.74,
   },
   disabled: {
-    opacity: 0.5,
+    opacity: 0.4,
   },
 });
