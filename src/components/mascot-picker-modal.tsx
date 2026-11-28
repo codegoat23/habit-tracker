@@ -98,12 +98,9 @@ export function MascotPickerModal({
                 accessibilityLabel={`${activeMascot.label} mascot preview`}
                 style={styles.heroImage}
               />
-              <Text style={styles.heroName}>{activeMascot.label}</Text>
-              {dynamicIconSupported ? (
+              {dynamicIconSupported && iconChangeStatus === 'scheduled' ? (
                 <Text style={styles.iconHint}>
-                  {iconChangeStatus === 'scheduled'
-                    ? 'App icon will update when you leave the app'
-                    : 'App icon updates to match your mascot'}
+                  App icon will update when you leave the app
                 </Text>
               ) : null}
             </View>
@@ -137,15 +134,6 @@ export function MascotPickerModal({
                           />
                           {selected ? <View style={styles.selectedDot} /> : null}
                         </View>
-                        <Text
-                          style={[
-                            styles.tileLabel,
-                            selected && styles.tileLabelSelected,
-                          ]}
-                          numberOfLines={1}
-                        >
-                          {item.label}
-                        </Text>
                       </Pressable>
                     );
                   })}
@@ -237,23 +225,16 @@ const styles = StyleSheet.create({
     width: 150,
     height: 150,
     borderRadius: 75,
-    top: 12,
   },
   heroImage: {
     width: 144,
     height: 144,
   },
-  heroName: {
-    color: '#ffffff',
-    fontSize: 20,
-    fontFamily: fonts.bold,
-    marginTop: 6,
-  },
   iconHint: {
     color: '#8e8e93',
     fontSize: 12.5,
     fontFamily: fonts.regular,
-    marginTop: 4,
+    marginTop: 8,
     textAlign: 'center',
   },
   grid: {
@@ -266,13 +247,13 @@ const styles = StyleSheet.create({
   tile: {
     flex: 1,
     alignItems: 'center',
+    justifyContent: 'center',
     paddingVertical: 12,
     paddingHorizontal: 8,
     borderRadius: 18,
     backgroundColor: '#1c1c1f',
     borderWidth: 1.5,
     borderColor: 'rgba(255, 255, 255, 0.06)',
-    gap: 6,
   },
   tileSpacer: {
     flex: 1,
@@ -299,15 +280,6 @@ const styles = StyleSheet.create({
     height: 10,
     borderRadius: 5,
     backgroundColor: '#ffffff',
-  },
-  tileLabel: {
-    color: '#9e9ea6',
-    fontSize: 13,
-    fontFamily: fonts.medium,
-  },
-  tileLabelSelected: {
-    color: '#ffffff',
-    fontFamily: fonts.semibold,
   },
   doneButton: {
     height: 46,

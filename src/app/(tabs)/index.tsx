@@ -70,7 +70,6 @@ export default function Home() {
   const [logs, setLogs] = useState<CheckIn[]>([]);
   const [notes, setNotes] = useState<Note[]>([]);
   const [refreshing, setRefreshing] = useState(false);
-  const [menuWidth, setMenuWidth] = useState(42);
   const [streakWidth, setStreakWidth] = useState(68);
   const [addMenuOpen, setAddMenuOpen] = useState(false);
   const [noteModalOpen, setNoteModalOpen] = useState(false);
@@ -123,7 +122,7 @@ export default function Home() {
   const mascotSize = Math.min(256, Math.round(screenWidth * 0.62));
   const displayName = userName.toUpperCase();
   const topBarInnerWidth = Math.max(200, screenWidth - 36);
-  const nameSlotWidth = Math.max(136, topBarInnerWidth - menuWidth - streakWidth - 16);
+  const nameSlotWidth = Math.max(136, topBarInnerWidth - streakWidth - 16);
   const maxNameFontSize = Math.min(84, Math.round(nameSlotWidth * 0.38));
   const nameFontSize = Math.max(26, Math.min(maxNameFontSize, Math.floor(nameSlotWidth / estimateTextUnits(displayName))));
   const twoColumns = screenWidth >= 355;
@@ -247,16 +246,6 @@ export default function Home() {
         showsVerticalScrollIndicator={false}
       >
         <View style={styles.topBar}>
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel="Open menu"
-            onLayout={(event) => setMenuWidth(Math.round(event.nativeEvent.layout.width))}
-            onPress={() => router.navigate('/(tabs)/settings')}
-            style={({ pressed }) => [styles.menuButton, pressed && styles.pressed]}
-          >
-            <Feather name="menu" size={19} color="#f5f5f5" />
-          </Pressable>
-
           <Pressable
             accessibilityRole="button"
             accessibilityLabel={`Current streak ${streak} ${streak === 1 ? 'day' : 'days'}`}
@@ -398,17 +387,7 @@ const styles = StyleSheet.create({
     minHeight: 44,
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'space-between',
-  },
-  menuButton: {
-    width: 42,
-    height: 42,
-    borderRadius: 21,
-    backgroundColor: '#1c1c1e',
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: 'rgba(255, 255, 255, 0.08)',
-    alignItems: 'center',
-    justifyContent: 'center',
+    justifyContent: 'flex-end',
   },
   streakButton: {
     height: 42,
