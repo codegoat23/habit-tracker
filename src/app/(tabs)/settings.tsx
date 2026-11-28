@@ -22,6 +22,8 @@ import {
 } from '@/constants/mascots';
 import { getSetting, resetDatabase, setSetting } from '@/db/habits';
 import { fonts } from '@/theme/fonts';
+import { syncAppIconWithMascot } from '@/utils/app-icon';
+import type { AppIconChange } from '@hzblj/expo-app-icons';
 
 type AppearanceMode = 'system' | 'light' | 'dark';
 type WeekStartDay = 'Monday' | 'Sunday';
@@ -131,6 +133,7 @@ export default function Settings() {
 
   const [nameModalOpen, setNameModalOpen] = useState(false);
   const [mascotModalOpen, setMascotModalOpen] = useState(false);
+  const [iconChangeStatus, setIconChangeStatus] = useState<AppIconChange | null>(null);
   const [weekStartModalOpen, setWeekStartModalOpen] = useState(false);
   const [widgetPreviewOpen, setWidgetPreviewOpen] = useState(false);
 
@@ -185,6 +188,8 @@ export default function Settings() {
   const handleSelectMascot = async (nextMascotId: string) => {
     setMascotId(nextMascotId);
     await setSetting('mascot', nextMascotId);
+    const status = await syncAppIconWithMascot(nextMascotId);
+    setIconChangeStatus(status);
   };
 
   const handleSelectAppearance = async (mode: AppearanceMode) => {
@@ -235,6 +240,7 @@ export default function Settings() {
                   style: 'destructive',
                   onPress: async () => {
                     await resetDatabase();
+                    await syncAppIconWithMascot(DEFAULT_MASCOT_ID);
                     await loadSettings();
                     Alert.alert('Data cleared', 'All local habits and settings have been reset.');
                   },
@@ -479,8 +485,12 @@ export default function Settings() {
       <MascotPickerModal
         visible={mascotModalOpen}
         selectedMascotId={mascotId}
+        iconChangeStatus={iconChangeStatus}
         onSelect={handleSelectMascot}
-        onClose={() => setMascotModalOpen(false)}
+        onClose={() => {
+          setMascotModalOpen(false);
+          setIconChangeStatus(null);
+        }}
       />
 
       <WidgetPreviewModal

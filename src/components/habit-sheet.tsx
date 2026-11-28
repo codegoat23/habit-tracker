@@ -343,13 +343,15 @@ export function HabitSheet({ habitId }: HabitSheetProps) {
                   accessibilityRole="button"
                   accessibilityLabel={`Select ${swatch} accent color`}
                   accessibilityState={{ selected }}
+                  hitSlop={4}
                   onPress={() => setColor(swatch)}
-                  style={[
+                  style={({ pressed }) => [
                     styles.swatch,
                     {
                       backgroundColor: swatch,
                       borderColor: selected ? '#ffffff' : 'rgba(255, 255, 255, 0.14)',
                     },
+                    pressed && styles.pressed,
                   ]}
                 />
               );
@@ -568,13 +570,13 @@ const styles = StyleSheet.create({
   swatches: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 9,
+    gap: 10,
   },
   swatch: {
-    width: 24,
-    height: 24,
-    borderRadius: 12,
-    borderWidth: 1.5,
+    width: 34,
+    height: 34,
+    borderRadius: 17,
+    borderWidth: 2,
   },
   saveButton: {
     height: 42,

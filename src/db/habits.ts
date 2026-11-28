@@ -271,6 +271,92 @@ export async function setSetting(key: string, value: string) {
   notifyDatabaseChanged();
 }
 
+export const ONBOARDING_COMPLETED_KEY = 'onboardingCompleted';
+
+export type OnboardingHabitInput = {
+  title: string;
+  description?: string;
+  color: string;
+  target_count?: number;
+  target_period?: TargetPeriod;
+};
+
+export async function isOnboardingCompleted(): Promise<boolean> {
+  const db = await getDatabase();
+  const flag = await db.getFirstAsync<{ value: string }>(
+    'SELECT value FROM app_settings WHERE key=?',
+    ONBOARDING_COMPLETED_KEY,
+  );
+  if (flag?.value === 'true') return true;
+  if (flag?.value === 'false') return false;
+
+  const [habitRow, settingRow] = await Promise.all([
+    db.getFirstAsync<{ id: string }>('SELECT id FROM habits LIMIT 1'),
+    db.getFirstAsync<{ key: string }>(
+      "SELECT key FROM app_settings WHERE key IN ('userName', 'mascot') LIMIT 1",
+    ),
+  ]);
+  if (habitRow || settingRow) {
+    await db.runAsync(
+      'INSERT INTO app_settings(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value',
+      ONBOARDING_COMPLETED_KEY,
+      'true',
+    );
+    return true;
+  }
+  return false;
+}
+
+export async function completeOnboarding(input: {
+  userName: string;
+  mascotId: string;
+  habits?: OnboardingHabitInput[];
+}) {
+  const db = await getDatabase();
+  const baseTime = Date.now();
+  const habits = input.habits ?? [];
+  await db.withTransactionAsync(async () => {
+    await db.runAsync(
+      'INSERT INTO app_settings(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value',
+      'userName',
+      input.userName.trim(),
+    );
+    await db.runAsync(
+      'INSERT INTO app_settings(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value',
+      'mascot',
+      input.mascotId,
+    );
+
+    for (let i = 0; i < habits.length; i += 1) {
+      const habit = habits[i];
+      const title = habit.title.trim();
+      if (!title) continue;
+      const period = normalizePeriod(habit.target_period);
+      const rawCount = habit.target_count ?? 1;
+      const targetCount = Math.min(getMaxTargetCount(period), Math.max(1, Math.round(rawCount)));
+      const legacyWeekly = Math.min(7, Math.max(1, targetCount));
+      await db.runAsync(
+        'INSERT INTO habits(id,title,description,color,created_at,target_per_week,target_count,target_period) VALUES(?,?,?,?,?,?,?,?)',
+        id(),
+        title,
+        (habit.description ?? '').trim(),
+        habit.color,
+        new Date(baseTime + i).toISOString(),
+        legacyWeekly,
+        targetCount,
+        period,
+      );
+    }
+
+    await db.runAsync(
+      'INSERT INTO app_settings(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value',
+      ONBOARDING_COMPLETED_KEY,
+      'true',
+    );
+  });
+  notifyDatabaseChanged();
+}
+
 export async function resetDatabase() {
   const db = await getDatabase();
   await db.withTransactionAsync(async () => {

@@ -13,10 +13,13 @@ import { Image } from 'expo-image';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { MASCOT_LIST, getMascot } from '@/constants/mascots';
 import { fonts } from '@/theme/fonts';
+import { supportsDynamicAppIcon } from '@/utils/app-icon';
+import type { AppIconChange } from '@hzblj/expo-app-icons';
 
 type MascotPickerModalProps = {
   visible: boolean;
   selectedMascotId: string;
+  iconChangeStatus?: AppIconChange | null;
   onSelect: (mascotId: string) => Promise<void> | void;
   onClose: () => void;
 };
@@ -24,12 +27,14 @@ type MascotPickerModalProps = {
 export function MascotPickerModal({
   visible,
   selectedMascotId,
+  iconChangeStatus,
   onSelect,
   onClose,
 }: MascotPickerModalProps) {
   const insets = useSafeAreaInsets();
   const { height: screenHeight } = useWindowDimensions();
   const activeMascot = getMascot(selectedMascotId);
+  const dynamicIconSupported = supportsDynamicAppIcon();
 
   const maxSheetHeight = Math.min(640, Math.round(screenHeight * 0.82));
 
@@ -94,6 +99,13 @@ export function MascotPickerModal({
                 style={styles.heroImage}
               />
               <Text style={styles.heroName}>{activeMascot.label}</Text>
+              {dynamicIconSupported ? (
+                <Text style={styles.iconHint}>
+                  {iconChangeStatus === 'scheduled'
+                    ? 'App icon will update when you leave the app'
+                    : 'App icon updates to match your mascot'}
+                </Text>
+              ) : null}
             </View>
 
             <View style={styles.grid}>
@@ -236,6 +248,13 @@ const styles = StyleSheet.create({
     fontSize: 20,
     fontFamily: fonts.bold,
     marginTop: 6,
+  },
+  iconHint: {
+    color: '#8e8e93',
+    fontSize: 12.5,
+    fontFamily: fonts.regular,
+    marginTop: 4,
+    textAlign: 'center',
   },
   grid: {
     gap: 10,
