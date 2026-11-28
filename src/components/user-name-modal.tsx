@@ -1,4 +1,8 @@
-import React, { useEffect, useState } from 'react';
+import type { AppThemePalette } from '@/theme/colors';
+import { fonts } from '@/theme/fonts';
+import { useAppTheme } from '@/theme/theme-provider';
+import { Feather } from '@expo/vector-icons';
+import { useEffect, useMemo, useState } from 'react';
 import {
   Alert,
   Keyboard,
@@ -10,9 +14,7 @@ import {
   TextInput,
   View,
 } from 'react-native';
-import { Feather } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { fonts } from '@/theme/fonts';
 
 type UserNameModalProps = {
   visible: boolean;
@@ -28,6 +30,9 @@ export function UserNameModal({
   onClose,
 }: UserNameModalProps) {
   const insets = useSafeAreaInsets();
+  const { palette } = useAppTheme();
+  const styles = useMemo(() => createStyles(palette), [palette]);
+
   const [name, setName] = useState(currentName);
   const [busy, setBusy] = useState(false);
   const [keyboardHeight, setKeyboardHeight] = useState(0);
@@ -106,7 +111,7 @@ export function UserNameModal({
               onPress={onClose}
               style={({ pressed }) => [styles.iconButton, pressed && styles.pressed]}
             >
-              <Feather name="x" size={18} color="#dddddd" />
+              <Feather name="x" size={18} color={palette.iconMuted} />
             </Pressable>
           </View>
 
@@ -118,7 +123,7 @@ export function UserNameModal({
             value={name}
             onChangeText={setName}
             placeholder="Your name"
-            placeholderTextColor="#737378"
+            placeholderTextColor={palette.placeholder}
             autoFocus
             maxLength={24}
             returnKeyType="done"
@@ -155,106 +160,108 @@ export function UserNameModal({
   );
 }
 
-const styles = StyleSheet.create({
-  backdrop: {
-    flex: 1,
-    justifyContent: 'flex-end',
-    backgroundColor: 'rgba(0, 0, 0, 0.68)',
-  },
-  sheet: {
-    width: '100%',
-    backgroundColor: '#141416',
-    borderTopLeftRadius: 28,
-    borderTopRightRadius: 28,
-    borderWidth: StyleSheet.hairlineWidth,
-    borderBottomWidth: 0,
-    borderColor: 'rgba(255, 255, 255, 0.12)',
-    paddingHorizontal: 20,
-    paddingTop: 10,
-    gap: 14,
-    boxShadow: '0 -12px 40px rgba(0, 0, 0, 0.65)',
-  },
-  handle: {
-    alignSelf: 'center',
-    width: 38,
-    height: 4,
-    borderRadius: 2,
-    backgroundColor: 'rgba(255, 255, 255, 0.2)',
-    marginBottom: 2,
-  },
-  header: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-  },
-  headerTitle: {
-    color: '#ffffff',
-    fontSize: 19,
-    fontFamily: fonts.bold,
-  },
-  iconButton: {
-    width: 36,
-    height: 36,
-    borderRadius: 18,
-    backgroundColor: '#232326',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  subtitle: {
-    color: '#8e8e93',
-    fontSize: 14,
-    lineHeight: 20,
-    fontFamily: fonts.regular,
-    marginTop: -4,
-  },
-  input: {
-    color: '#f5f5f5',
-    fontSize: 16,
-    fontFamily: fonts.semibold,
-    backgroundColor: '#1d1d20',
-    borderRadius: 16,
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: 'rgba(255, 255, 255, 0.1)',
-    paddingHorizontal: 16,
-    paddingVertical: 14,
-  },
-  footer: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'flex-end',
-    gap: 10,
-    paddingTop: 4,
-  },
-  cancelButton: {
-    height: 42,
-    paddingHorizontal: 18,
-    borderRadius: 999,
-    backgroundColor: '#232326',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  cancelButtonText: {
-    color: '#e5e5ea',
-    fontSize: 14,
-    fontFamily: fonts.semibold,
-  },
-  saveButton: {
-    height: 42,
-    paddingHorizontal: 22,
-    borderRadius: 999,
-    backgroundColor: '#ffffff',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  saveButtonText: {
-    color: '#111111',
-    fontSize: 14,
-    fontFamily: fonts.bold,
-  },
-  pressed: {
-    opacity: 0.74,
-  },
-  disabled: {
-    opacity: 0.5,
-  },
-});
+function createStyles(palette: AppThemePalette) {
+  return StyleSheet.create({
+    backdrop: {
+      flex: 1,
+      justifyContent: 'flex-end',
+      backgroundColor: palette.sheetBackdrop,
+    },
+    sheet: {
+      width: '100%',
+      backgroundColor: palette.sheetBg,
+      borderTopLeftRadius: 28,
+      borderTopRightRadius: 28,
+      borderWidth: StyleSheet.hairlineWidth,
+      borderBottomWidth: 0,
+      borderColor: palette.borderCard,
+      paddingHorizontal: 20,
+      paddingTop: 10,
+      gap: 14,
+      boxShadow: palette.sheetShadow,
+    },
+    handle: {
+      alignSelf: 'center',
+      width: 38,
+      height: 4,
+      borderRadius: 2,
+      backgroundColor: palette.sheetHandle,
+      marginBottom: 2,
+    },
+    header: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+    },
+    headerTitle: {
+      color: palette.text,
+      fontSize: 19,
+      fontFamily: fonts.bold,
+    },
+    iconButton: {
+      width: 36,
+      height: 36,
+      borderRadius: 18,
+      backgroundColor: palette.iconButtonBg,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    subtitle: {
+      color: palette.textMuted,
+      fontSize: 14,
+      lineHeight: 20,
+      fontFamily: fonts.regular,
+      marginTop: -4,
+    },
+    input: {
+      color: palette.textPrimary,
+      fontSize: 16,
+      fontFamily: fonts.semibold,
+      backgroundColor: palette.cardNested,
+      borderRadius: 16,
+      borderWidth: StyleSheet.hairlineWidth,
+      borderColor: palette.borderCard,
+      paddingHorizontal: 16,
+      paddingVertical: 14,
+    },
+    footer: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'flex-end',
+      gap: 10,
+      paddingTop: 4,
+    },
+    cancelButton: {
+      height: 42,
+      paddingHorizontal: 18,
+      borderRadius: 999,
+      backgroundColor: palette.iconButtonBg,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    cancelButtonText: {
+      color: palette.textPrimary,
+      fontSize: 14,
+      fontFamily: fonts.semibold,
+    },
+    saveButton: {
+      height: 42,
+      paddingHorizontal: 22,
+      borderRadius: 999,
+      backgroundColor: palette.primaryButtonBg,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    saveButtonText: {
+      color: palette.primaryButtonText,
+      fontSize: 14,
+      fontFamily: fonts.bold,
+    },
+    pressed: {
+      opacity: 0.74,
+    },
+    disabled: {
+      opacity: 0.5,
+    },
+  });
+}

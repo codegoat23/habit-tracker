@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   Alert,
   Keyboard,
@@ -15,10 +15,18 @@ import {
 import { Feather } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Note, deleteNote, saveNote } from '@/db/habits';
-import { colors } from '@/theme/colors';
+import { ACCENT_COLORS, type AppThemePalette } from '@/theme/colors';
 import { fonts } from '@/theme/fonts';
+import { useAppTheme } from '@/theme/theme-provider';
 
-const NOTE_SWATCHES = ['', colors.pink, colors.green, colors.blue, colors.yellow, colors.purple];
+const NOTE_SWATCHES = [
+  '',
+  ACCENT_COLORS.pink,
+  ACCENT_COLORS.green,
+  ACCENT_COLORS.blue,
+  ACCENT_COLORS.yellow,
+  ACCENT_COLORS.purple,
+];
 
 type NoteSheetModalProps = {
   visible: boolean;
@@ -30,6 +38,9 @@ type NoteSheetModalProps = {
 export function NoteSheetModal({ visible, note, onClose, onSaved }: NoteSheetModalProps) {
   const insets = useSafeAreaInsets();
   const { height: screenHeight } = useWindowDimensions();
+  const { palette } = useAppTheme();
+  const styles = useMemo(() => createStyles(palette), [palette]);
+
   const [title, setTitle] = useState('');
   const [body, setBody] = useState('');
   const [accent, setAccent] = useState('');
@@ -141,7 +152,7 @@ export function NoteSheetModal({ visible, note, onClose, onSaved }: NoteSheetMod
                   onPress={handleDelete}
                   style={({ pressed }) => [styles.iconButton, pressed && styles.pressed]}
                 >
-                  <Feather name="trash-2" size={17} color="#ff6577" />
+                  <Feather name="trash-2" size={17} color={palette.destructive} />
                 </Pressable>
               ) : null}
               <Pressable
@@ -150,7 +161,7 @@ export function NoteSheetModal({ visible, note, onClose, onSaved }: NoteSheetMod
                 onPress={onClose}
                 style={({ pressed }) => [styles.iconButton, pressed && styles.pressed]}
               >
-                <Feather name="x" size={18} color="#dddddd" />
+                <Feather name="x" size={18} color={palette.iconMuted} />
               </Pressable>
             </View>
           </View>
@@ -165,7 +176,7 @@ export function NoteSheetModal({ visible, note, onClose, onSaved }: NoteSheetMod
               value={title}
               onChangeText={setTitle}
               placeholder="Title (optional, e.g. Motivation)"
-              placeholderTextColor="#737378"
+              placeholderTextColor={palette.placeholder}
               style={styles.titleInput}
               returnKeyType="next"
             />
@@ -174,7 +185,7 @@ export function NoteSheetModal({ visible, note, onClose, onSaved }: NoteSheetMod
               value={body}
               onChangeText={setBody}
               placeholder="Write a small note or motivation…"
-              placeholderTextColor="#737378"
+              placeholderTextColor={palette.placeholder}
               multiline
               textAlignVertical="top"
               style={styles.bodyInput}
@@ -195,8 +206,8 @@ export function NoteSheetModal({ visible, note, onClose, onSaved }: NoteSheetMod
                     style={[
                       styles.swatch,
                       {
-                        backgroundColor: swatch || '#2c2c30',
-                        borderColor: selected ? '#ffffff' : 'rgba(255, 255, 255, 0.14)',
+                        backgroundColor: swatch || palette.neutralSwatchBg,
+                        borderColor: selected ? palette.selectionBorder : palette.swatchBorder,
                       },
                     ]}
                   />
@@ -220,123 +231,125 @@ export function NoteSheetModal({ visible, note, onClose, onSaved }: NoteSheetMod
   );
 }
 
-const styles = StyleSheet.create({
-  backdrop: {
-    flex: 1,
-    justifyContent: 'flex-end',
-    backgroundColor: 'rgba(0, 0, 0, 0.62)',
-  },
-  sheet: {
-    width: '100%',
-    backgroundColor: '#141416',
-    borderTopLeftRadius: 28,
-    borderTopRightRadius: 28,
-    borderWidth: StyleSheet.hairlineWidth,
-    borderBottomWidth: 0,
-    borderColor: 'rgba(255, 255, 255, 0.12)',
-    paddingHorizontal: 20,
-    paddingTop: 10,
-    gap: 12,
-    boxShadow: '0 -12px 40px rgba(0, 0, 0, 0.65)',
-  },
-  handle: {
-    alignSelf: 'center',
-    width: 38,
-    height: 4,
-    borderRadius: 2,
-    backgroundColor: 'rgba(255, 255, 255, 0.2)',
-    marginBottom: 2,
-  },
-  header: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-  },
-  headerTitle: {
-    color: '#ffffff',
-    fontSize: 19,
-    fontFamily: fonts.bold,
-  },
-  headerActions: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-  },
-  iconButton: {
-    width: 36,
-    height: 36,
-    borderRadius: 18,
-    backgroundColor: '#232326',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  formScroll: {
-    flex: 1,
-  },
-  formContent: {
-    flexGrow: 1,
-    gap: 12,
-  },
-  titleInput: {
-    color: '#f5f5f5',
-    fontSize: 15,
-    fontFamily: fonts.semibold,
-    backgroundColor: '#1d1d20',
-    borderRadius: 15,
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: 'rgba(255, 255, 255, 0.08)',
-    paddingHorizontal: 14,
-    paddingVertical: 12,
-  },
-  bodyInput: {
-    flex: 1,
-    minHeight: 120,
-    color: '#f5f5f5',
-    fontSize: 15,
-    lineHeight: 22,
-    fontFamily: fonts.regular,
-    backgroundColor: '#1d1d20',
-    borderRadius: 18,
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: 'rgba(255, 255, 255, 0.08)',
-    paddingHorizontal: 14,
-    paddingVertical: 12,
-  },
-  footer: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: 12,
-    paddingTop: 2,
-  },
-  swatches: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 9,
-  },
-  swatch: {
-    width: 24,
-    height: 24,
-    borderRadius: 12,
-    borderWidth: 1.5,
-  },
-  saveButton: {
-    height: 42,
-    paddingHorizontal: 22,
-    borderRadius: 999,
-    backgroundColor: '#ffffff',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  saveButtonText: {
-    color: '#111111',
-    fontSize: 14,
-    fontFamily: fonts.bold,
-  },
-  pressed: {
-    opacity: 0.74,
-  },
-  disabled: {
-    opacity: 0.5,
-  },
-});
+function createStyles(palette: AppThemePalette) {
+  return StyleSheet.create({
+    backdrop: {
+      flex: 1,
+      justifyContent: 'flex-end',
+      backgroundColor: palette.sheetBackdropSoft,
+    },
+    sheet: {
+      width: '100%',
+      backgroundColor: palette.sheetBg,
+      borderTopLeftRadius: 28,
+      borderTopRightRadius: 28,
+      borderWidth: StyleSheet.hairlineWidth,
+      borderBottomWidth: 0,
+      borderColor: palette.borderCard,
+      paddingHorizontal: 20,
+      paddingTop: 10,
+      gap: 12,
+      boxShadow: palette.sheetShadow,
+    },
+    handle: {
+      alignSelf: 'center',
+      width: 38,
+      height: 4,
+      borderRadius: 2,
+      backgroundColor: palette.sheetHandle,
+      marginBottom: 2,
+    },
+    header: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+    },
+    headerTitle: {
+      color: palette.text,
+      fontSize: 19,
+      fontFamily: fonts.bold,
+    },
+    headerActions: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 8,
+    },
+    iconButton: {
+      width: 36,
+      height: 36,
+      borderRadius: 18,
+      backgroundColor: palette.iconButtonBg,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    formScroll: {
+      flex: 1,
+    },
+    formContent: {
+      flexGrow: 1,
+      gap: 12,
+    },
+    titleInput: {
+      color: palette.textPrimary,
+      fontSize: 15,
+      fontFamily: fonts.semibold,
+      backgroundColor: palette.cardNested,
+      borderRadius: 15,
+      borderWidth: StyleSheet.hairlineWidth,
+      borderColor: palette.borderSubtle,
+      paddingHorizontal: 14,
+      paddingVertical: 12,
+    },
+    bodyInput: {
+      flex: 1,
+      minHeight: 120,
+      color: palette.textPrimary,
+      fontSize: 15,
+      lineHeight: 22,
+      fontFamily: fonts.regular,
+      backgroundColor: palette.cardNested,
+      borderRadius: 18,
+      borderWidth: StyleSheet.hairlineWidth,
+      borderColor: palette.borderSubtle,
+      paddingHorizontal: 14,
+      paddingVertical: 12,
+    },
+    footer: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+      gap: 12,
+      paddingTop: 2,
+    },
+    swatches: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 9,
+    },
+    swatch: {
+      width: 24,
+      height: 24,
+      borderRadius: 12,
+      borderWidth: 1.5,
+    },
+    saveButton: {
+      height: 42,
+      paddingHorizontal: 22,
+      borderRadius: 999,
+      backgroundColor: palette.primaryButtonBg,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    saveButtonText: {
+      color: palette.primaryButtonText,
+      fontSize: 14,
+      fontFamily: fonts.bold,
+    },
+    pressed: {
+      opacity: 0.74,
+    },
+    disabled: {
+      opacity: 0.5,
+    },
+  });
+}

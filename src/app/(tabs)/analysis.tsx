@@ -1,5 +1,7 @@
 import { CheckIn, Habit, listCheckInsBetween, listHabits } from '@/db/habits';
+import type { AppThemePalette } from '@/theme/colors';
 import { fonts } from '@/theme/fonts';
+import { useAppTheme } from '@/theme/theme-provider';
 import { getDailyCompletionContribution } from '@/utils/habit-progress';
 import { Feather, MaterialCommunityIcons } from '@expo/vector-icons';
 import { router, useFocusEffect } from 'expo-router';
@@ -12,7 +14,6 @@ type Period = 'Week' | 'Month';
 const PERIODS: Period[] = ['Week', 'Month'];
 type DateRange = { offset: number; start: Date; end: Date; key: string; label: string };
 type DailyPoint = { date: Date; key: string; count: number; score: number };
-const COLORS = { background: '#000000', card: '#141414', border: '#222222', muted: '#858585', green: '#45DE79', cyan: '#28C8E5', amber: '#F5D84B', orange: '#FF8B35' };
 const DAY_MS = 86400000;
 
 function dayKey(day: Date) {
@@ -46,8 +47,7 @@ function makeRange(period: Period, offset: number): DateRange {
 function shiftRange(range: DateRange, period: Period, amount: number) {
   return makeRange(period, range.offset + amount);
 }
-function interpolationColor(value: number) {
-  const stops = [COLORS.green, COLORS.cyan, COLORS.amber, COLORS.orange];
+function interpolationColor(value: number, stops: readonly [string, string, string, string]) {
   const position = Math.max(0, Math.min(1, value / 10)) * (stops.length - 1);
   const index = Math.min(stops.length - 2, Math.floor(position));
   const mix = position - index;
@@ -66,6 +66,13 @@ function elapsedDays(range: DateRange) {
 export default function Analysis() {
   const insets = useSafeAreaInsets();
   const { width: screenWidth } = useWindowDimensions();
+  const { palette } = useAppTheme();
+  const styles = useMemo(() => createStyles(palette), [palette]);
+  const chartStops = useMemo(
+    () => [palette.chartGreen, palette.chartCyan, palette.chartAmber, palette.chartOrange] as const,
+    [palette],
+  );
+
   const [period, setPeriod] = useState<Period>('Week');
   const [periodMenuOpen, setPeriodMenuOpen] = useState(false);
   const [menuAnchor, setMenuAnchor] = useState({ top: 0, right: 20 });
@@ -263,7 +270,7 @@ export default function Analysis() {
               style={[styles.periodPill, periodMenuOpen && styles.periodPillOpen]}
             >
               <Text style={styles.periodText}>{period}</Text>
-              <Feather name={periodMenuOpen ? 'chevron-up' : 'chevron-down'} size={16} color="#f5f5f5" />
+              <Feather name={periodMenuOpen ? 'chevron-up' : 'chevron-down'} size={16} color={palette.icon} />
             </Pressable>
           </View>
         </View>
@@ -289,13 +296,13 @@ export default function Analysis() {
                 <View key={value} style={[styles.gridLine, value === 0 && styles.gridLineBase, { top: yForScore(value) }]} />
               ))}
               {points.length > 1 && <Svg width={plotWidth} height={plotHeight} style={styles.svgChart}>
-                <Defs><LinearGradient id="completion-gradient" gradientUnits="userSpaceOnUse" x1={plotPadX} y1={0} x2={plotWidth - plotPadX} y2={0}><Stop offset="0%" stopColor={COLORS.green} /><Stop offset="38%" stopColor={COLORS.cyan} /><Stop offset="70%" stopColor={COLORS.amber} /><Stop offset="100%" stopColor={COLORS.orange} /></LinearGradient></Defs>
+                <Defs><LinearGradient id="completion-gradient" gradientUnits="userSpaceOnUse" x1={plotPadX} y1={0} x2={plotWidth - plotPadX} y2={0}><Stop offset="0%" stopColor={palette.chartGreen} /><Stop offset="38%" stopColor={palette.chartCyan} /><Stop offset="70%" stopColor={palette.chartAmber} /><Stop offset="100%" stopColor={palette.chartOrange} /></LinearGradient></Defs>
                 <Path d={linePath} fill="none" stroke="url(#completion-gradient)" strokeWidth={3} strokeLinecap="round" strokeLinejoin="round" />
-                {points.map((point) => <Circle key={point.key} cx={point.x} cy={point.y} r={5.5} fill="#101010" stroke={interpolationColor(point.score)} strokeWidth={2.5} />)}
+                {points.map((point) => <Circle key={point.key} cx={point.x} cy={point.y} r={5.5} fill={palette.chartPointBg} stroke={interpolationColor(point.score, chartStops)} strokeWidth={2.5} />)}
               </Svg>}
               {points.map((point) => (
                 <Pressable key={point.key} accessibilityRole="button" accessibilityLabel={`${formattedDate(point.date, { weekday: 'long', month: 'short', day: 'numeric' })}: ${point.count} check-ins`} onPress={() => setSelectedDay(selectedDay === point.key ? null : point.key)} style={[styles.pointHit, { left: point.x - 11, top: point.y - 11 }]}>
-                  <View style={[styles.pointOuter, { borderColor: interpolationColor(point.score) }]}><View style={styles.pointInner} /></View>
+                  <View style={[styles.pointOuter, { borderColor: interpolationColor(point.score, chartStops) }]}><View style={styles.pointInner} /></View>
                 </Pressable>
               ))}
             </View>
@@ -306,18 +313,18 @@ export default function Analysis() {
           </View>
         </View>
 
-        {loading ? <View style={styles.loading}><ActivityIndicator color={COLORS.green} /><Text style={styles.mutedText}>Loading your activity…</Text></View> : error ? (
+        {loading ? <View style={styles.loading}><ActivityIndicator color={palette.chartGreen} /><Text style={styles.mutedText}>Loading your activity…</Text></View> : error ? (
           <View style={styles.errorCard}><Text style={styles.errorTitle}>Couldn’t load analysis</Text><Text style={styles.mutedText}>{error}</Text><Pressable onPress={() => void load()} style={styles.retry}><Text style={styles.retryText}>Try again</Text></Pressable></View>
         ) : (
           <>
             <View style={styles.statsGrid}>
               <View style={styles.statCard}>
-                <View style={styles.statHeading}><MaterialCommunityIcons name="chart-line" size={17} color="#f2f2f2" /><Text style={styles.statLabel} numberOfLines={1}>Average Rate</Text></View>
-                <Text style={[styles.statValue, { color: COLORS.green }]} numberOfLines={1} adjustsFontSizeToFit>{stats.averageRate.toFixed(1)}</Text>
+                <View style={styles.statHeading}><MaterialCommunityIcons name="chart-line" size={17} color={palette.icon} /><Text style={styles.statLabel} numberOfLines={1}>Average Rate</Text></View>
+                <Text style={[styles.statValue, { color: palette.chartGreen }]} numberOfLines={1} adjustsFontSizeToFit>{stats.averageRate.toFixed(1)}</Text>
                 <Text style={styles.statFooter} numberOfLines={1}>Last period: <Text style={styles.statFooterValue}>{stats.lastAverageRate.toFixed(1)}</Text></Text>
               </View>
               <View style={styles.statCard}>
-                <View style={styles.statHeading}><Feather name="check-square" size={16} color="#f2f2f2" /><Text style={styles.statLabel} numberOfLines={1}>Total Logs</Text></View>
+                <View style={styles.statHeading}><Feather name="check-square" size={16} color={palette.icon} /><Text style={styles.statLabel} numberOfLines={1}>Total Logs</Text></View>
                 <Text style={styles.statValue} numberOfLines={1} adjustsFontSizeToFit>{stats.total}</Text>
                 <Text style={styles.statFooter} numberOfLines={1}>Last period: <Text style={styles.statFooterValue}>{stats.previousTotal}</Text></Text>
               </View>
@@ -342,7 +349,7 @@ export default function Analysis() {
         )}
       </ScrollView>
       <Pressable accessibilityRole="button" accessibilityLabel="Add habit" onPress={() => router.push('/habit/new')} style={[styles.addButton, { bottom: Math.max(insets.bottom, 12) + 76 }]}>
-        <Feather name="plus" size={27} color="#111" />
+        <Feather name="plus" size={27} color={palette.fabIcon} />
       </Pressable>
       <Modal visible={periodMenuOpen} transparent statusBarTranslucent animationType="fade" onRequestClose={() => setPeriodMenuOpen(false)}>
         <View style={styles.dropdownBackdrop}>
@@ -371,13 +378,138 @@ export default function Analysis() {
   );
 }
 
-const styles = StyleSheet.create({
-  root: { flex: 1, backgroundColor: COLORS.background }, content: { paddingHorizontal: 20, gap: 21 },
-  header: { minHeight: 48, flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }, headerSide: { width: 80 }, pageTitle: { color: '#fff', fontSize: 28, fontFamily: fonts.bold, position: 'absolute', left: 0, right: 0, textAlign: 'center' }, periodAnchor: { zIndex: 1 }, periodPill: { minWidth: 94, height: 40, borderRadius: 21, backgroundColor: '#1c1c1c', borderWidth: 1, borderColor: 'transparent', paddingHorizontal: 14, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6 }, periodPillOpen: { backgroundColor: '#242424', borderColor: '#3a3a3a' }, periodText: { color: '#fff', fontSize: 15, fontFamily: fonts.medium },
-  dropdownBackdrop: { flex: 1 }, dropdownMenu: { position: 'absolute', minWidth: 142, padding: 6, gap: 4, borderRadius: 16, backgroundColor: '#181818', borderWidth: 1, borderColor: '#2d2d2d', boxShadow: '0 12px 32px rgba(0,0,0,0.65)', elevation: 12 }, dropdownItem: { height: 40, paddingHorizontal: 12, borderRadius: 11, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 10 }, dropdownItemActive: { backgroundColor: '#262626' }, dropdownItemPressed: { opacity: 0.78 }, dropdownItemText: { color: '#c4c4c4', fontSize: 15, fontFamily: fonts.medium }, dropdownItemTextActive: { color: '#ffffff', fontFamily: fonts.semibold }, dropdownDot: { width: 7, height: 7, borderRadius: 3.5, backgroundColor: 'rgba(255, 255, 255, 0.55)' },
-  rangeStrip: { gap: 8, paddingRight: 20 }, rangePill: { height: 37, minWidth: 96, paddingHorizontal: 13, borderRadius: 20, alignItems: 'center', justifyContent: 'center', backgroundColor: '#121212' }, rangePillActive: { backgroundColor: '#262626', borderWidth: 1, borderColor: '#444' }, rangePillText: { color: '#666', fontSize: 12, fontFamily: fonts.medium }, rangePillTextActive: { color: '#fff' },
-  chartSection: { gap: 16, marginTop: 6, marginBottom: 4 }, sectionTitle: { color: '#f3f3f3', fontSize: 20, fontFamily: fonts.semibold }, chartWrap: { flexDirection: 'row', gap: 8 }, yAxis: { width: 23, position: 'relative' }, yAxisTick: { position: 'absolute', right: 0 }, axisLabel: { color: '#777', fontSize: 11, fontFamily: fonts.regular, fontVariant: ['tabular-nums'] }, plot: { position: 'relative', overflow: 'visible' }, gridLine: { position: 'absolute', left: 0, right: 0, height: StyleSheet.hairlineWidth, backgroundColor: '#262626' }, gridLineBase: { backgroundColor: '#363636' }, svgChart: { position: 'absolute', left: 0, top: 0 }, pointHit: { position: 'absolute', width: 22, height: 22, alignItems: 'center', justifyContent: 'center' }, pointOuter: { width: 13, height: 13, borderRadius: 7, borderWidth: 2, backgroundColor: '#111', alignItems: 'center', justifyContent: 'center' }, pointInner: { width: 5, height: 5, borderRadius: 3, backgroundColor: '#f6f6f6' }, xLabels: { marginLeft: 31, marginTop: -2, flexDirection: 'row', justifyContent: 'space-between' }, tooltip: { marginLeft: 31, marginTop: -4, paddingHorizontal: 12, paddingVertical: 8, borderRadius: 11, alignSelf: 'flex-start', backgroundColor: '#1d1d1d', flexDirection: 'row', gap: 10 }, tooltipDate: { color: '#fff', fontSize: 12, fontFamily: fonts.semibold }, tooltipValue: { color: '#aaa', fontSize: 12, fontFamily: fonts.regular },
-  statsGrid: { flexDirection: 'row', gap: 12 }, statCard: { flex: 1, minHeight: 186, padding: 18, borderRadius: 28, backgroundColor: 'transparent', backgroundImage: 'radial-gradient(circle at center, rgba(255, 255, 255, 0) 25%, rgba(255, 255, 255, 0.05) 62%, rgba(255, 255, 255, 0.14) 100%)', overflow: 'hidden', justifyContent: 'space-between', gap: 7, borderWidth: StyleSheet.hairlineWidth, borderColor: 'rgba(255, 255, 255, 0.12)' }, statHeading: { flexDirection: 'row', alignItems: 'center', gap: 7 }, statLabel: { color: '#f2f2f2', fontSize: 13, fontFamily: fonts.regular, flexShrink: 1 }, statValue: { color: '#f5f5f5', fontSize: 48, fontFamily: fonts.statNumber, letterSpacing: -1.5, fontVariant: ['tabular-nums'] }, statFooter: { color: '#888888', fontSize: 12, fontFamily: fonts.regular }, statFooterValue: { color: '#ffffff', fontFamily: fonts.regular },
-  breakdownSection: { gap: 13, marginTop: 4 }, habitStrip: { gap: 13, paddingRight: 20 }, habitTile: { minWidth: 120, maxWidth: 190, minHeight: 86, paddingVertical: 11, paddingHorizontal: 12, gap: 9, borderRadius: 17, backgroundColor: '#0b0b0b', borderWidth: 1, borderColor: '#1d1d1d' }, habitName: { color: '#9d9d9d', fontSize: 14, fontFamily: fonts.medium }, dotsRow: { minHeight: 10, flexDirection: 'row', flexWrap: 'wrap', gap: 7, alignItems: 'center' }, logDot: { width: 9, height: 9, borderRadius: 5, boxShadow: '0 0 7px currentColor' }, noLogs: { color: '#666', fontSize: 10, fontFamily: fonts.regular }, habitCount: { color: '#696969', fontSize: 10, fontFamily: fonts.regular },
-  loading: { alignItems: 'center', justifyContent: 'center', gap: 10, padding: 24 }, errorCard: { padding: 18, gap: 9, borderRadius: 20, backgroundColor: COLORS.card, borderWidth: 1, borderColor: COLORS.border }, errorTitle: { color: '#fff', fontSize: 16, fontFamily: fonts.semibold }, mutedText: { color: COLORS.muted, fontSize: 13, lineHeight: 19, fontFamily: fonts.regular }, retry: { alignSelf: 'flex-start', paddingVertical: 8, paddingHorizontal: 15, borderRadius: 17, backgroundColor: '#262626' }, retryText: { color: '#fff', fontFamily: fonts.semibold }, emptyCard: { padding: 17, gap: 5, borderRadius: 18, backgroundColor: COLORS.card, borderWidth: 1, borderColor: COLORS.border }, emptyTitle: { color: '#eee', fontFamily: fonts.semibold, fontSize: 15 }, addButton: { position: 'absolute', right: 20, width: 58, height: 58, borderRadius: 29, alignItems: 'center', justifyContent: 'center', backgroundColor: '#f5f5f5', boxShadow: '0 4px 17px rgba(255,255,255,0.2)' },
-});
+function createStyles(palette: AppThemePalette) {
+  return StyleSheet.create({
+    root: { flex: 1, backgroundColor: palette.bg },
+    content: { paddingHorizontal: 20, gap: 21 },
+    header: { minHeight: 48, flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
+    headerSide: { width: 80 },
+    pageTitle: { color: palette.text, fontSize: 28, fontFamily: fonts.bold, position: 'absolute', left: 0, right: 0, textAlign: 'center' },
+    periodAnchor: { zIndex: 1 },
+    periodPill: {
+      minWidth: 94,
+      height: 40,
+      borderRadius: 21,
+      backgroundColor: palette.pillBg,
+      borderWidth: 1,
+      borderColor: palette.borderCard,
+      paddingHorizontal: 14,
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'center',
+      gap: 6,
+    },
+    periodPillOpen: { backgroundColor: palette.cardSelected, borderColor: palette.borderStrong },
+    periodText: { color: palette.text, fontSize: 15, fontFamily: fonts.medium },
+    dropdownBackdrop: { flex: 1 },
+    dropdownMenu: {
+      position: 'absolute',
+      minWidth: 142,
+      padding: 6,
+      gap: 4,
+      borderRadius: 16,
+      backgroundColor: palette.menuBg,
+      borderWidth: 1,
+      borderColor: palette.menuBorder,
+      boxShadow: palette.menuShadow,
+      elevation: 12,
+    },
+    dropdownItem: { height: 40, paddingHorizontal: 12, borderRadius: 11, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 10 },
+    dropdownItemActive: { backgroundColor: palette.cardSelected },
+    dropdownItemPressed: { opacity: 0.78 },
+    dropdownItemText: { color: palette.textSecondary, fontSize: 15, fontFamily: fonts.medium },
+    dropdownItemTextActive: { color: palette.text, fontFamily: fonts.semibold },
+    dropdownDot: { width: 7, height: 7, borderRadius: 3.5, backgroundColor: palette.noteDotNeutral },
+    rangeStrip: { gap: 8, paddingRight: 20 },
+    rangePill: { height: 37, minWidth: 96, paddingHorizontal: 13, borderRadius: 20, alignItems: 'center', justifyContent: 'center', backgroundColor: palette.pillSoftBg },
+    rangePillActive: { backgroundColor: palette.pillActiveBg, borderWidth: 1, borderColor: palette.pillActiveBorder },
+    rangePillText: { color: palette.pillInactiveText, fontSize: 12, fontFamily: fonts.medium },
+    rangePillTextActive: { color: palette.pillActiveText },
+    chartSection: { gap: 16, marginTop: 6, marginBottom: 4 },
+    sectionTitle: { color: palette.textPrimary, fontSize: 20, fontFamily: fonts.semibold },
+    chartWrap: { flexDirection: 'row', gap: 8 },
+    yAxis: { width: 23, position: 'relative' },
+    yAxisTick: { position: 'absolute', right: 0 },
+    axisLabel: { color: palette.textMuted, fontSize: 11, fontFamily: fonts.regular, fontVariant: ['tabular-nums'] },
+    plot: { position: 'relative', overflow: 'visible' },
+    gridLine: { position: 'absolute', left: 0, right: 0, height: StyleSheet.hairlineWidth, backgroundColor: palette.chartGrid },
+    gridLineBase: { backgroundColor: palette.chartGridBase },
+    svgChart: { position: 'absolute', left: 0, top: 0 },
+    pointHit: { position: 'absolute', width: 22, height: 22, alignItems: 'center', justifyContent: 'center' },
+    pointOuter: { width: 13, height: 13, borderRadius: 7, borderWidth: 2, backgroundColor: palette.chartPointBg, alignItems: 'center', justifyContent: 'center' },
+    pointInner: { width: 5, height: 5, borderRadius: 3, backgroundColor: palette.chartPointInner },
+    xLabels: { marginLeft: 31, marginTop: -2, flexDirection: 'row', justifyContent: 'space-between' },
+    tooltip: {
+      marginLeft: 31,
+      marginTop: -4,
+      paddingHorizontal: 12,
+      paddingVertical: 8,
+      borderRadius: 11,
+      alignSelf: 'flex-start',
+      backgroundColor: palette.tooltipBg,
+      borderWidth: StyleSheet.hairlineWidth,
+      borderColor: palette.borderCard,
+      flexDirection: 'row',
+      gap: 10,
+    },
+    tooltipDate: { color: palette.text, fontSize: 12, fontFamily: fonts.semibold },
+    tooltipValue: { color: palette.textMuted, fontSize: 12, fontFamily: fonts.regular },
+    statsGrid: { flexDirection: 'row', gap: 12 },
+    statCard: {
+      flex: 1,
+      minHeight: 186,
+      padding: 18,
+      borderRadius: 28,
+      backgroundColor: palette.statCardBg,
+      backgroundImage: palette.statCardGradient,
+      overflow: 'hidden',
+      justifyContent: 'space-between',
+      gap: 7,
+      borderWidth: StyleSheet.hairlineWidth,
+      borderColor: palette.statCardBorder,
+    },
+    statHeading: { flexDirection: 'row', alignItems: 'center', gap: 7 },
+    statLabel: { color: palette.textPrimary, fontSize: 13, fontFamily: fonts.regular, flexShrink: 1 },
+    statValue: { color: palette.textPrimary, fontSize: 48, fontFamily: fonts.statNumber, letterSpacing: -1.5, fontVariant: ['tabular-nums'] },
+    statFooter: { color: palette.textMuted, fontSize: 12, fontFamily: fonts.regular },
+    statFooterValue: { color: palette.text, fontFamily: fonts.regular },
+    breakdownSection: { gap: 13, marginTop: 4 },
+    habitStrip: { gap: 13, paddingRight: 20 },
+    habitTile: {
+      minWidth: 120,
+      maxWidth: 190,
+      minHeight: 86,
+      paddingVertical: 11,
+      paddingHorizontal: 12,
+      gap: 9,
+      borderRadius: 17,
+      backgroundColor: palette.habitTileBg,
+      borderWidth: 1,
+      borderColor: palette.habitTileBorder,
+    },
+    habitName: { color: palette.textSecondary, fontSize: 14, fontFamily: fonts.medium },
+    dotsRow: { minHeight: 10, flexDirection: 'row', flexWrap: 'wrap', gap: 7, alignItems: 'center' },
+    logDot: { width: 9, height: 9, borderRadius: 5, boxShadow: '0 0 7px currentColor' },
+    noLogs: { color: palette.textSubtle, fontSize: 10, fontFamily: fonts.regular },
+    habitCount: { color: palette.textMuted, fontSize: 10, fontFamily: fonts.regular },
+    loading: { alignItems: 'center', justifyContent: 'center', gap: 10, padding: 24 },
+    errorCard: { padding: 18, gap: 9, borderRadius: 20, backgroundColor: palette.card, borderWidth: 1, borderColor: palette.border },
+    errorTitle: { color: palette.text, fontSize: 16, fontFamily: fonts.semibold },
+    mutedText: { color: palette.textMuted, fontSize: 13, lineHeight: 19, fontFamily: fonts.regular },
+    retry: { alignSelf: 'flex-start', paddingVertical: 8, paddingHorizontal: 15, borderRadius: 17, backgroundColor: palette.retryBg },
+    retryText: { color: palette.retryText, fontFamily: fonts.semibold },
+    emptyCard: { padding: 17, gap: 5, borderRadius: 18, backgroundColor: palette.card, borderWidth: 1, borderColor: palette.border },
+    emptyTitle: { color: palette.textPrimary, fontFamily: fonts.semibold, fontSize: 15 },
+    addButton: {
+      position: 'absolute',
+      right: 20,
+      width: 58,
+      height: 58,
+      borderRadius: 29,
+      alignItems: 'center',
+      justifyContent: 'center',
+      backgroundColor: palette.fabBg,
+      boxShadow: palette.fabShadow,
+    },
+  });
+}

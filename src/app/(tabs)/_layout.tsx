@@ -1,18 +1,20 @@
 import { Tabs } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { FloatingTabBar } from '@/components/floating-tab-bar';
-import { colors } from '@/theme/colors';
+import { useAppTheme } from '@/theme/theme-provider';
 
 export default function TabsLayout() {
+  const { palette } = useAppTheme();
+
   return (
     <Tabs
       tabBar={(props) => <FloatingTabBar {...props} />}
       screenOptions={{
         headerShown: false,
         tabBarShowLabel: false,
-        tabBarActiveBackgroundColor: '#3a3a3a',
-        tabBarActiveTintColor: '#ffffff',
-        tabBarInactiveTintColor: colors.muted,
+        tabBarActiveBackgroundColor: palette.tabBarActiveBg,
+        tabBarActiveTintColor: palette.tabBarActiveTint,
+        tabBarInactiveTintColor: palette.tabBarInactiveTint,
       }}
     >
       <Tabs.Screen

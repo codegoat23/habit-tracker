@@ -1,4 +1,4 @@
-import React, { useEffect } from 'react';
+import React, { useEffect, useMemo } from 'react';
 import { Pressable, StyleSheet, View, useWindowDimensions } from 'react-native';
 import { Feather } from '@expo/vector-icons';
 import { Image } from 'expo-image';
@@ -9,6 +9,8 @@ import Animated, {
   withSpring,
 } from 'react-native-reanimated';
 import { MASCOT_LIST, getMascot } from '@/constants/mascots';
+import type { AppThemePalette } from '@/theme/colors';
+import { useAppTheme } from '@/theme/theme-provider';
 
 type MascotConstellationProps = {
   selectedMascotId: string;
@@ -23,6 +25,9 @@ export function MascotConstellation({
   onSelect,
 }: MascotConstellationProps) {
   const { width: screenWidth } = useWindowDimensions();
+  const { palette } = useAppTheme();
+  const styles = useMemo(() => createStyles(palette), [palette]);
+
   const activeMascot = getMascot(selectedMascotId);
   const orbitingMascots = MASCOT_LIST.filter((item) => item.id !== activeMascot.id);
 
@@ -58,7 +63,7 @@ export function MascotConstellation({
             borderRadius: centerRingSize / 2,
             left: center - centerRingSize / 2,
             top: center - centerRingSize / 2,
-            borderColor: 'rgba(255, 255, 255, 0.28)',
+            borderColor: palette.borderStrong,
           },
         ]}
       >
@@ -70,7 +75,7 @@ export function MascotConstellation({
         />
 
         <View style={styles.checkBadge}>
-          <Feather name="check" size={14} color="#111111" />
+          <Feather name="check" size={14} color={palette.primaryButtonText} />
         </View>
       </Animated.View>
 
@@ -108,35 +113,37 @@ export function MascotConstellation({
   );
 }
 
-const styles = StyleSheet.create({
-  stage: {
-    position: 'relative',
-    alignSelf: 'center',
-  },
-  centerWrap: {
-    position: 'absolute',
-    borderWidth: 1.5,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  checkBadge: {
-    position: 'absolute',
-    top: 6,
-    right: 8,
-    width: 26,
-    height: 26,
-    borderRadius: 13,
-    backgroundColor: '#ffffff',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  orbitItem: {
-    position: 'absolute',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  pressed: {
-    opacity: 0.72,
-    transform: [{ scale: 0.94 }],
-  },
-});
+function createStyles(palette: AppThemePalette) {
+  return StyleSheet.create({
+    stage: {
+      position: 'relative',
+      alignSelf: 'center',
+    },
+    centerWrap: {
+      position: 'absolute',
+      borderWidth: 1.5,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    checkBadge: {
+      position: 'absolute',
+      top: 6,
+      right: 8,
+      width: 26,
+      height: 26,
+      borderRadius: 13,
+      backgroundColor: palette.primaryButtonBg,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    orbitItem: {
+      position: 'absolute',
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    pressed: {
+      opacity: 0.72,
+      transform: [{ scale: 0.94 }],
+    },
+  });
+}

@@ -1,4 +1,5 @@
 import { Stack } from 'expo-router';
+import { StatusBar } from 'expo-status-bar';
 import { useEffect, useState } from 'react';
 import { useFonts } from 'expo-font';
 import { Archivo_800ExtraBold } from '@expo-google-fonts/archivo';
@@ -8,12 +9,13 @@ import { getDatabase } from '@/db/database';
 import { getSetting, isOnboardingCompleted, onDatabaseMutation } from '@/db/habits';
 import { AppState, View, ActivityIndicator, Text } from 'react-native';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
-import { colors } from '@/theme/colors';
 import { fonts } from '@/theme/fonts';
+import { ThemeProvider, useAppTheme } from '@/theme/theme-provider';
 import { syncAppIconWithMascot } from '@/utils/app-icon';
 import { scheduleWidgetSync } from '@/widgets/widget-sync';
 
-export default function RootLayout() {
+function RootNavigator() {
+  const { isDark, palette, themeLoaded } = useAppTheme();
   const [fontsLoaded, fontError] = useFonts({
     Archivo_800ExtraBold,
     Geist_400Regular,
@@ -67,31 +69,33 @@ export default function RootLayout() {
     };
   }, [ready]);
 
-  if (!ready || onboardingCompleted === null || (!fontsLoaded && !fontError)) {
+  if (!ready || !themeLoaded || onboardingCompleted === null || (!fontsLoaded && !fontError)) {
     return (
       <View
         style={{
           flex: 1,
-          backgroundColor: colors.bg,
+          backgroundColor: palette.bg,
           alignItems: 'center',
           justifyContent: 'center',
           padding: 24,
         }}
       >
+        <StatusBar style={isDark ? 'light' : 'dark'} />
         {error ? (
-          <Text style={{ color: 'white', textAlign: 'center', fontFamily: fonts.regular }}>
+          <Text style={{ color: palette.text, textAlign: 'center', fontFamily: fonts.regular }}>
             Could not open local database: {error}
           </Text>
         ) : (
-          <ActivityIndicator color={colors.pink} />
+          <ActivityIndicator color={palette.pink} />
         )}
       </View>
     );
   }
 
   return (
-    <GestureHandlerRootView style={{ flex: 1 }}>
-      <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: colors.bg } }}>
+    <GestureHandlerRootView style={{ flex: 1, backgroundColor: palette.bg }}>
+      <StatusBar style={isDark ? 'light' : 'dark'} />
+      <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: palette.bg } }}>
         <Stack.Protected guard={onboardingCompleted} redirectTo="/onboarding">
           <Stack.Screen name="(tabs)" />
           <Stack.Screen
@@ -137,5 +141,13 @@ export default function RootLayout() {
         </Stack.Protected>
       </Stack>
     </GestureHandlerRootView>
+  );
+}
+
+export default function RootLayout() {
+  return (
+    <ThemeProvider>
+      <RootNavigator />
+    </ThemeProvider>
   );
 }

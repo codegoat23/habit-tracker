@@ -1,7 +1,8 @@
-import { useContext } from 'react';
+import { useContext, useMemo } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 import { BottomTabBarHeightCallbackContext, type BottomTabBarProps } from 'expo-router/tabs';
-import { colors } from '@/theme/colors';
+import type { AppThemePalette } from '@/theme/colors';
+import { useAppTheme } from '@/theme/theme-provider';
 
 // Matches `styles.content.paddingHorizontal` in `src/app/(tabs)/habits.tsx`
 // so the tab bar spans from the left edge of the first habit card to the right edge of the second card.
@@ -16,13 +17,15 @@ export function FloatingTabBar({
   navigateToTab,
   insets,
 }: BottomTabBarProps) {
+  const { palette } = useAppTheme();
+  const styles = useMemo(() => createStyles(palette), [palette]);
   const onHeightChange = useContext(BottomTabBarHeightCallbackContext);
   const focusedRoute = state.routes[state.index];
   const focusedOptions = descriptors[focusedRoute.key]?.options;
 
-  const activeTintColor = String(focusedOptions?.tabBarActiveTintColor ?? '#ffffff');
-  const inactiveTintColor = String(focusedOptions?.tabBarInactiveTintColor ?? colors.muted);
-  const activeBackgroundColor = String(focusedOptions?.tabBarActiveBackgroundColor ?? '#3a3a3a');
+  const activeTintColor = String(focusedOptions?.tabBarActiveTintColor ?? palette.tabBarActiveTint);
+  const inactiveTintColor = String(focusedOptions?.tabBarInactiveTintColor ?? palette.tabBarInactiveTint);
+  const activeBackgroundColor = String(focusedOptions?.tabBarActiveBackgroundColor ?? palette.tabBarActiveBg);
 
   const visibleRoutes = state.routes.filter((route) => !descriptors[route.key]?.options.hidden);
 
@@ -96,31 +99,33 @@ export function FloatingTabBar({
   );
 }
 
-const styles = StyleSheet.create({
-  wrapper: {
-    position: 'absolute',
-    left: 0,
-    right: 0,
-  },
-  bar: {
-    width: '100%',
-    height: TAB_BAR_HEIGHT,
-    padding: TAB_BAR_PADDING,
-    borderRadius: 999,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-    backgroundColor: 'rgba(28, 28, 28, 0.92)',
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: 'rgba(255, 255, 255, 0.1)',
-    boxShadow: '0 3px 16px rgba(0, 0, 0, 0.48)',
-  },
-  item: {
-    flex: 1,
-    height: '100%',
-    borderRadius: 999,
-    alignItems: 'center',
-    justifyContent: 'center',
-    overflow: 'hidden',
-  },
-});
+function createStyles(palette: AppThemePalette) {
+  return StyleSheet.create({
+    wrapper: {
+      position: 'absolute',
+      left: 0,
+      right: 0,
+    },
+    bar: {
+      width: '100%',
+      height: TAB_BAR_HEIGHT,
+      padding: TAB_BAR_PADDING,
+      borderRadius: 999,
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 4,
+      backgroundColor: palette.tabBarBg,
+      borderWidth: StyleSheet.hairlineWidth,
+      borderColor: palette.tabBarBorder,
+      boxShadow: palette.tabBarShadow,
+    },
+    item: {
+      flex: 1,
+      height: '100%',
+      borderRadius: 999,
+      alignItems: 'center',
+      justifyContent: 'center',
+      overflow: 'hidden',
+    },
+  });
+}

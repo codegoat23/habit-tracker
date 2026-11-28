@@ -1,10 +1,11 @@
-import { HabitCard, rgbaFor } from '@/components/habit-card';
+import { HabitCard } from '@/components/habit-card';
 import { NoteSheetModal } from '@/components/note-sheet-modal';
 import { getDailyMotivation } from '@/constants/daily-motivations';
 import { DEFAULT_MASCOT_ID, DEFAULT_USER_NAME, getMascot } from '@/constants/mascots';
 import { CheckIn, Habit, Note, getSetting, listCheckIns, listHabits, listNotes } from '@/db/habits';
-import { colors } from '@/theme/colors';
+import { getNoteTintedStyle, type AppThemePalette } from '@/theme/colors';
 import { fonts } from '@/theme/fonts';
+import { useAppTheme } from '@/theme/theme-provider';
 import { Feather, Ionicons } from '@expo/vector-icons';
 import { Image } from 'expo-image';
 import { router, useFocusEffect } from 'expo-router';
@@ -64,6 +65,9 @@ function estimateNoteHeight(note: Note) {
 export default function Home() {
   const insets = useSafeAreaInsets();
   const { width: screenWidth } = useWindowDimensions();
+  const { palette, resolvedTheme } = useAppTheme();
+  const styles = useMemo(() => createStyles(palette), [palette]);
+
   const [userName, setUserName] = useState(DEFAULT_USER_NAME);
   const [mascotId, setMascotId] = useState(DEFAULT_MASCOT_ID);
   const [habits, setHabits] = useState<Habit[]>([]);
@@ -209,18 +213,13 @@ export default function Home() {
         onPress={() => openEditNote(note)}
         style={({ pressed }) => [
           styles.noteCard,
-          hasAccent
-            ? {
-              borderColor: rgbaFor(note.color, 0.24),
-              backgroundImage: `linear-gradient(180deg, ${rgbaFor(note.color, 0.05)} 0%, ${rgbaFor(note.color, 0.14)} 100%)`,
-            }
-            : null,
+          hasAccent ? getNoteTintedStyle(note.color, resolvedTheme) : null,
           pressed && styles.pressed,
         ]}
       >
         {note.title ? (
           <View style={styles.noteTitleRow}>
-            <View style={[styles.noteDot, { backgroundColor: hasAccent ? note.color : 'rgba(255, 255, 255, 0.55)' }]} />
+            <View style={[styles.noteDot, { backgroundColor: hasAccent ? note.color : palette.noteDotNeutral }]} />
             <Text numberOfLines={1} style={styles.noteTitle}>{note.title}</Text>
           </View>
         ) : null}
@@ -242,7 +241,14 @@ export default function Home() {
             paddingBottom: Math.max(insets.bottom + 148, 166),
           },
         ]}
-        refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => void load(true)} tintColor={colors.green} />}
+        refreshControl={
+          <RefreshControl
+            refreshing={refreshing}
+            onRefresh={() => void load(true)}
+            tintColor={palette.chartGreen}
+            colors={[palette.chartGreen]}
+          />
+        }
         showsVerticalScrollIndicator={false}
       >
         <View style={styles.topBar}>
@@ -253,7 +259,7 @@ export default function Home() {
             onPress={() => router.navigate('/(tabs)/analysis')}
             style={({ pressed }) => [styles.streakButton, pressed && styles.pressed]}
           >
-            <Ionicons name="flame" size={17} color="#f5f5f5" />
+            <Ionicons name="flame" size={17} color={palette.icon} />
             <Text style={styles.streakCount}>{streak}</Text>
           </Pressable>
         </View>
@@ -313,7 +319,7 @@ export default function Home() {
         onPress={() => setAddMenuOpen((open) => !open)}
         style={({ pressed }) => [styles.addButton, { bottom: fabBottom }, pressed && styles.pressed]}
       >
-        <Feather name={addMenuOpen ? 'x' : 'plus'} size={24} color="#111111" />
+        <Feather name={addMenuOpen ? 'x' : 'plus'} size={24} color={palette.fabIcon} />
       </Pressable>
 
       <Modal
@@ -338,7 +344,7 @@ export default function Home() {
               style={({ pressed }) => [styles.dropUpItem, pressed && styles.dropUpItemPressed]}
             >
               <View style={styles.dropUpIconWrap}>
-                <Feather name="check-circle" size={16} color="#f5f5f5" />
+                <Feather name="check-circle" size={16} color={palette.icon} />
               </View>
               <Text style={styles.dropUpLabel}>Habit</Text>
             </Pressable>
@@ -349,7 +355,7 @@ export default function Home() {
               style={({ pressed }) => [styles.dropUpItem, pressed && styles.dropUpItemPressed]}
             >
               <View style={styles.dropUpIconWrap}>
-                <Feather name="edit-3" size={16} color="#f5f5f5" />
+                <Feather name="edit-3" size={16} color={palette.icon} />
               </View>
               <Text style={styles.dropUpLabel}>Note</Text>
             </Pressable>
@@ -360,7 +366,7 @@ export default function Home() {
             onPress={() => setAddMenuOpen(false)}
             style={({ pressed }) => [styles.addButton, { bottom: fabBottom }, pressed && styles.pressed]}
           >
-            <Feather name="x" size={24} color="#111111" />
+            <Feather name="x" size={24} color={palette.fabIcon} />
           </Pressable>
         </View>
       </Modal>
@@ -375,193 +381,195 @@ export default function Home() {
   );
 }
 
-const styles = StyleSheet.create({
-  screen: {
-    flex: 1,
-    backgroundColor: '#000000',
-  },
-  content: {
-    paddingHorizontal: 18,
-  },
-  topBar: {
-    minHeight: 44,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'flex-end',
-  },
-  streakButton: {
-    height: 42,
-    minWidth: 68,
-    paddingHorizontal: 14,
-    borderRadius: 21,
-    backgroundColor: '#1c1c1e',
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: 'rgba(255, 255, 255, 0.08)',
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 6,
-  },
-  streakCount: {
-    color: '#f5f5f5',
-    fontSize: 15,
-    fontFamily: fonts.semibold,
-    fontVariant: ['tabular-nums'],
-  },
-  pressed: {
-    opacity: 0.74,
-  },
-  hero: {
-    alignItems: 'center',
-    marginTop: 12,
-  },
-  nameWrap: {
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  userName: {
-    width: '100%',
-    color: '#ffffff',
-    fontFamily: fonts.bold,
-    letterSpacing: -1.5,
-    textAlign: 'center',
-  },
-  greeting: {
-    color: '#8e8e93',
-    fontSize: 15,
-    lineHeight: 20,
-    fontFamily: fonts.regular,
-    marginTop: 4,
-    textAlign: 'center',
-  },
-  mascotWrap: {
-    marginTop: 8,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  motivationHeader: {
-    color: '#f5f5f5',
-    fontSize: 20,
-    lineHeight: 26,
-    fontFamily: fonts.semibold,
-    letterSpacing: -0.3,
-    textAlign: 'center',
-    marginTop: 12,
-    paddingHorizontal: 12,
-  },
-  cardsSection: {
-    marginTop: 16,
-  },
-  masonryRow: {
-    flexDirection: 'row',
-    alignItems: 'flex-start',
-    gap: 12,
-  },
-  masonryColumn: {
-    flex: 1,
-    gap: 12,
-  },
-  noteCard: {
-    width: '100%',
-    padding: 15,
-    borderRadius: 26,
-    borderWidth: 0.5,
-    borderColor: 'rgba(255, 255, 255, 0.1)',
-    backgroundColor: '#141416',
-    overflow: 'hidden',
-    gap: 8,
-  },
-  noteTitleRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 7,
-  },
-  noteDot: {
-    width: 7,
-    height: 7,
-    borderRadius: 3.5,
-  },
-  noteTitle: {
-    flex: 1,
-    color: '#f4f4f4',
-    fontSize: 13,
-    fontFamily: fonts.semibold,
-  },
-  noteBody: {
-    color: '#d4d4d8',
-    fontSize: 13.5,
-    lineHeight: 19,
-    fontFamily: fonts.regular,
-  },
-  emptyCard: {
-    padding: 20,
-    borderRadius: 24,
-    gap: 6,
-    backgroundColor: '#111111',
-    borderWidth: 1,
-    borderColor: '#222222',
-  },
-  emptyTitle: {
-    color: '#f5f5f5',
-    fontSize: 16,
-    fontFamily: fonts.semibold,
-  },
-  emptyText: {
-    color: '#858585',
-    fontSize: 13,
-    lineHeight: 19,
-    fontFamily: fonts.regular,
-  },
-  addButton: {
-    position: 'absolute',
-    right: 19,
-    width: 54,
-    height: 54,
-    borderRadius: 27,
-    alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: '#f5f5f5',
-    boxShadow: '0 3px 15px rgba(255, 255, 255, 0.17)',
-  },
-  dropUpBackdrop: {
-    flex: 1,
-    backgroundColor: 'rgba(0, 0, 0, 0.32)',
-  },
-  dropUpMenu: {
-    position: 'absolute',
-    right: 19,
-    minWidth: 156,
-    padding: 6,
-    gap: 4,
-    borderRadius: 18,
-    backgroundColor: '#18181a',
-    borderWidth: 1,
-    borderColor: '#2d2d30',
-    boxShadow: '0 12px 32px rgba(0, 0, 0, 0.65)',
-    elevation: 12,
-  },
-  dropUpItem: {
-    height: 44,
-    paddingHorizontal: 10,
-    borderRadius: 12,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 10,
-  },
-  dropUpItemPressed: {
-    backgroundColor: '#262629',
-  },
-  dropUpIconWrap: {
-    width: 28,
-    height: 28,
-    borderRadius: 14,
-    backgroundColor: '#252529',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  dropUpLabel: {
-    color: '#f5f5f5',
-    fontSize: 15,
-    fontFamily: fonts.medium,
-  },
-});
+function createStyles(palette: AppThemePalette) {
+  return StyleSheet.create({
+    screen: {
+      flex: 1,
+      backgroundColor: palette.bg,
+    },
+    content: {
+      paddingHorizontal: 18,
+    },
+    topBar: {
+      minHeight: 44,
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'flex-end',
+    },
+    streakButton: {
+      height: 42,
+      minWidth: 68,
+      paddingHorizontal: 14,
+      borderRadius: 21,
+      backgroundColor: palette.pillBg,
+      borderWidth: StyleSheet.hairlineWidth,
+      borderColor: palette.borderCard,
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'center',
+      gap: 6,
+    },
+    streakCount: {
+      color: palette.textPrimary,
+      fontSize: 15,
+      fontFamily: fonts.semibold,
+      fontVariant: ['tabular-nums'],
+    },
+    pressed: {
+      opacity: 0.74,
+    },
+    hero: {
+      alignItems: 'center',
+      marginTop: 12,
+    },
+    nameWrap: {
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    userName: {
+      width: '100%',
+      color: palette.text,
+      fontFamily: fonts.bold,
+      letterSpacing: -1.5,
+      textAlign: 'center',
+    },
+    greeting: {
+      color: palette.textMuted,
+      fontSize: 15,
+      lineHeight: 20,
+      fontFamily: fonts.regular,
+      marginTop: 4,
+      textAlign: 'center',
+    },
+    mascotWrap: {
+      marginTop: 8,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    motivationHeader: {
+      color: palette.textPrimary,
+      fontSize: 20,
+      lineHeight: 26,
+      fontFamily: fonts.semibold,
+      letterSpacing: -0.3,
+      textAlign: 'center',
+      marginTop: 12,
+      paddingHorizontal: 12,
+    },
+    cardsSection: {
+      marginTop: 16,
+    },
+    masonryRow: {
+      flexDirection: 'row',
+      alignItems: 'flex-start',
+      gap: 12,
+    },
+    masonryColumn: {
+      flex: 1,
+      gap: 12,
+    },
+    noteCard: {
+      width: '100%',
+      padding: 15,
+      borderRadius: 26,
+      borderWidth: 0.5,
+      borderColor: palette.borderCard,
+      backgroundColor: palette.card,
+      overflow: 'hidden',
+      gap: 8,
+    },
+    noteTitleRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 7,
+    },
+    noteDot: {
+      width: 7,
+      height: 7,
+      borderRadius: 3.5,
+    },
+    noteTitle: {
+      flex: 1,
+      color: palette.textPrimary,
+      fontSize: 13,
+      fontFamily: fonts.semibold,
+    },
+    noteBody: {
+      color: palette.textSecondary,
+      fontSize: 13.5,
+      lineHeight: 19,
+      fontFamily: fonts.regular,
+    },
+    emptyCard: {
+      padding: 20,
+      borderRadius: 24,
+      gap: 6,
+      backgroundColor: palette.cardEmpty,
+      borderWidth: 1,
+      borderColor: palette.border,
+    },
+    emptyTitle: {
+      color: palette.textPrimary,
+      fontSize: 16,
+      fontFamily: fonts.semibold,
+    },
+    emptyText: {
+      color: palette.textMuted,
+      fontSize: 13,
+      lineHeight: 19,
+      fontFamily: fonts.regular,
+    },
+    addButton: {
+      position: 'absolute',
+      right: 19,
+      width: 54,
+      height: 54,
+      borderRadius: 27,
+      alignItems: 'center',
+      justifyContent: 'center',
+      backgroundColor: palette.fabBg,
+      boxShadow: palette.fabShadow,
+    },
+    dropUpBackdrop: {
+      flex: 1,
+      backgroundColor: palette.menuBackdrop,
+    },
+    dropUpMenu: {
+      position: 'absolute',
+      right: 19,
+      minWidth: 156,
+      padding: 6,
+      gap: 4,
+      borderRadius: 18,
+      backgroundColor: palette.menuBg,
+      borderWidth: 1,
+      borderColor: palette.menuBorder,
+      boxShadow: palette.menuShadow,
+      elevation: 12,
+    },
+    dropUpItem: {
+      height: 44,
+      paddingHorizontal: 10,
+      borderRadius: 12,
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 10,
+    },
+    dropUpItemPressed: {
+      backgroundColor: palette.surfaceHover,
+    },
+    dropUpIconWrap: {
+      width: 28,
+      height: 28,
+      borderRadius: 14,
+      backgroundColor: palette.iconButtonBg,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    dropUpLabel: {
+      color: palette.textPrimary,
+      fontSize: 15,
+      fontFamily: fonts.medium,
+    },
+  });
+}

@@ -1,4 +1,4 @@
-import React, { useCallback, useState } from 'react';
+import React, { useCallback, useMemo, useState } from 'react';
 import {
   Alert,
   Modal,
@@ -21,12 +21,14 @@ import {
   getMascot,
 } from '@/constants/mascots';
 import { getSetting, resetDatabase, setSetting } from '@/db/habits';
+import type { AppThemePalette, AppearanceMode } from '@/theme/colors';
 import { fonts } from '@/theme/fonts';
+import { useAppTheme } from '@/theme/theme-provider';
 import { syncAppIconWithMascot } from '@/utils/app-icon';
 import type { AppIconChange } from '@hzblj/expo-app-icons';
 
-type AppearanceMode = 'system' | 'light' | 'dark';
 type WeekStartDay = 'Monday' | 'Sunday';
+type SettingsStyles = ReturnType<typeof createStyles>;
 
 const APPEARANCE_OPTIONS: { id: AppearanceMode; label: string }[] = [
   { id: 'system', label: 'System' },
@@ -40,10 +42,12 @@ function SettingsSwitch({
   value,
   onValueChange,
   accessibilityLabel,
+  styles,
 }: {
   value: boolean;
   onValueChange: (next: boolean) => void;
   accessibilityLabel: string;
+  styles: SettingsStyles;
 }) {
   return (
     <Pressable
@@ -59,7 +63,13 @@ function SettingsSwitch({
   );
 }
 
-function PhoneMockup({ variant }: { variant: 'light' | 'dark' }) {
+function PhoneMockup({
+  variant,
+  styles,
+}: {
+  variant: 'light' | 'dark';
+  styles: SettingsStyles;
+}) {
   const isLight = variant === 'light';
   return (
     <View style={[styles.mockupCanvas, isLight ? styles.mockupCanvasLight : styles.mockupCanvasDark]}>
@@ -78,11 +88,13 @@ function AppearancePreviewCard({
   label,
   selected,
   onPress,
+  styles,
 }: {
   mode: AppearanceMode;
   label: string;
   selected: boolean;
   onPress: () => void;
+  styles: SettingsStyles;
 }) {
   return (
     <Pressable
@@ -98,17 +110,17 @@ function AppearancePreviewCard({
             <View style={styles.splitPreview}>
               <View style={styles.splitHalf}>
                 <View style={styles.splitInnerLeft}>
-                  <PhoneMockup variant="light" />
+                  <PhoneMockup variant="light" styles={styles} />
                 </View>
               </View>
               <View style={styles.splitHalf}>
                 <View style={styles.splitInnerRight}>
-                  <PhoneMockup variant="dark" />
+                  <PhoneMockup variant="dark" styles={styles} />
                 </View>
               </View>
             </View>
           ) : (
-            <PhoneMockup variant={mode} />
+            <PhoneMockup variant={mode} styles={styles} />
           )}
 
           {selected ? <View style={styles.selectedDot} /> : null}
@@ -124,9 +136,11 @@ function AppearancePreviewCard({
 
 export default function Settings() {
   const insets = useSafeAreaInsets();
+  const { mode: appearance, setAppearanceMode, palette } = useAppTheme();
+  const styles = useMemo(() => createStyles(palette), [palette]);
+
   const [userName, setUserName] = useState(DEFAULT_USER_NAME);
   const [mascotId, setMascotId] = useState(DEFAULT_MASCOT_ID);
-  const [appearance, setAppearance] = useState<AppearanceMode>('dark');
   const [reminders, setReminders] = useState(true);
   const [weekStart, setWeekStart] = useState<WeekStartDay>('Monday');
   const [haptics, setHaptics] = useState(false);
@@ -142,14 +156,12 @@ export default function Settings() {
       const [
         storedName,
         storedMascot,
-        storedAppearance,
         storedReminders,
         storedWeekStart,
         storedHaptics,
       ] = await Promise.all([
         getSetting('userName', DEFAULT_USER_NAME),
         getSetting('mascot', DEFAULT_MASCOT_ID),
-        getSetting('appearance', 'dark'),
         getSetting('reminders', 'On'),
         getSetting('weekStart', 'Monday'),
         getSetting('haptics', 'Off'),
@@ -157,13 +169,6 @@ export default function Settings() {
 
       setUserName(storedName.trim() || DEFAULT_USER_NAME);
       setMascotId(storedMascot || DEFAULT_MASCOT_ID);
-      if (
-        storedAppearance === 'system' ||
-        storedAppearance === 'light' ||
-        storedAppearance === 'dark'
-      ) {
-        setAppearance(storedAppearance);
-      }
       setReminders(storedReminders === 'On');
       setWeekStart(storedWeekStart === 'Sunday' ? 'Sunday' : 'Monday');
       setHaptics(storedHaptics === 'On');
@@ -193,8 +198,7 @@ export default function Settings() {
   };
 
   const handleSelectAppearance = async (mode: AppearanceMode) => {
-    setAppearance(mode);
-    await setSetting('appearance', mode);
+    await setAppearanceMode(mode);
   };
 
   const handleToggleReminders = async (enabled: boolean) => {
@@ -297,6 +301,7 @@ export default function Settings() {
                   label={option.label}
                   selected={appearance === option.id}
                   onPress={() => void handleSelectAppearance(option.id)}
+                  styles={styles}
                 />
               ))}
             </View>
@@ -314,7 +319,7 @@ export default function Settings() {
             >
               <View style={styles.rowLeft}>
                 <View style={styles.iconSlot}>
-                  <Ionicons name="person" size={19} color="#f5f5f7" />
+                  <Ionicons name="person" size={19} color={palette.icon} />
                 </View>
                 <Text style={styles.rowLabel}>Name</Text>
               </View>
@@ -322,7 +327,7 @@ export default function Settings() {
                 <Text style={styles.rowValue} numberOfLines={1}>
                   {userName}
                 </Text>
-                <Feather name="chevron-right" size={18} color="#636366" />
+                <Feather name="chevron-right" size={18} color={palette.chevron} />
               </View>
             </Pressable>
 
@@ -336,7 +341,7 @@ export default function Settings() {
             >
               <View style={styles.rowLeft}>
                 <View style={styles.iconSlot}>
-                  <Ionicons name="happy" size={20} color="#f5f5f7" />
+                  <Ionicons name="happy" size={20} color={palette.icon} />
                 </View>
                 <Text style={styles.rowLabel}>Mascot</Text>
               </View>
@@ -349,7 +354,7 @@ export default function Settings() {
                   />
                 </View>
                 <Text style={styles.rowValue}>{activeMascot.label}</Text>
-                <Feather name="chevron-right" size={18} color="#636366" />
+                <Feather name="chevron-right" size={18} color={palette.chevron} />
               </View>
             </Pressable>
           </View>
@@ -361,7 +366,7 @@ export default function Settings() {
             <View style={styles.row}>
               <View style={styles.rowLeft}>
                 <View style={styles.iconSlot}>
-                  <Ionicons name="notifications" size={20} color="#f5f5f7" />
+                  <Ionicons name="notifications" size={20} color={palette.icon} />
                 </View>
                 <Text style={styles.rowLabel}>Daily reminders</Text>
               </View>
@@ -369,6 +374,7 @@ export default function Settings() {
                 value={reminders}
                 onValueChange={(next) => void handleToggleReminders(next)}
                 accessibilityLabel="Toggle daily reminders"
+                styles={styles}
               />
             </View>
 
@@ -382,13 +388,13 @@ export default function Settings() {
             >
               <View style={styles.rowLeft}>
                 <View style={styles.iconSlot}>
-                  <Ionicons name="calendar" size={19} color="#f5f5f7" />
+                  <Ionicons name="calendar" size={19} color={palette.icon} />
                 </View>
                 <Text style={styles.rowLabel}>Start of week</Text>
               </View>
               <View style={styles.rowRight}>
                 <Text style={styles.rowValue}>{weekStart}</Text>
-                <Feather name="chevron-right" size={18} color="#636366" />
+                <Feather name="chevron-right" size={18} color={palette.chevron} />
               </View>
             </Pressable>
 
@@ -397,7 +403,7 @@ export default function Settings() {
             <View style={styles.row}>
               <View style={styles.rowLeft}>
                 <View style={styles.iconSlot}>
-                  <MaterialCommunityIcons name="auto-fix" size={20} color="#f5f5f7" />
+                  <MaterialCommunityIcons name="auto-fix" size={20} color={palette.icon} />
                 </View>
                 <Text style={styles.rowLabel}>Haptic feedback</Text>
               </View>
@@ -405,6 +411,7 @@ export default function Settings() {
                 value={haptics}
                 onValueChange={(next) => void handleToggleHaptics(next)}
                 accessibilityLabel="Toggle haptic feedback"
+                styles={styles}
               />
             </View>
           </View>
@@ -421,7 +428,7 @@ export default function Settings() {
             >
               <View style={styles.rowLeft}>
                 <View style={styles.iconSlot}>
-                  <Ionicons name="grid" size={19} color="#f5f5f7" />
+                  <Ionicons name="grid" size={19} color={palette.icon} />
                 </View>
                 <Text style={styles.rowLabel}>Home Screen Widgets</Text>
               </View>
@@ -429,7 +436,7 @@ export default function Settings() {
                 <Text style={styles.rowValue} numberOfLines={1}>
                   2 widgets
                 </Text>
-                <Feather name="chevron-right" size={18} color="#636366" />
+                <Feather name="chevron-right" size={18} color={palette.chevron} />
               </View>
             </Pressable>
           </View>
@@ -445,7 +452,7 @@ export default function Settings() {
               style={({ pressed }) => [styles.row, pressed && styles.rowPressed]}
             >
               <Text style={styles.rowLabel}>Export data</Text>
-              <Feather name="chevron-right" size={18} color="#636366" />
+              <Feather name="chevron-right" size={18} color={palette.chevron} />
             </Pressable>
 
             <View style={styles.divider} />
@@ -457,7 +464,7 @@ export default function Settings() {
               style={({ pressed }) => [styles.row, pressed && styles.rowPressed]}
             >
               <Text style={styles.rowLabel}>Backup & restore</Text>
-              <Feather name="chevron-right" size={18} color="#636366" />
+              <Feather name="chevron-right" size={18} color={palette.chevron} />
             </Pressable>
 
             <View style={styles.divider} />
@@ -469,7 +476,7 @@ export default function Settings() {
               style={({ pressed }) => [styles.row, pressed && styles.rowPressed]}
             >
               <Text style={styles.rowLabel}>Notifications</Text>
-              <Feather name="chevron-right" size={18} color="#636366" />
+              <Feather name="chevron-right" size={18} color={palette.chevron} />
             </Pressable>
           </View>
         </View>
@@ -527,7 +534,7 @@ export default function Settings() {
                 onPress={() => setWeekStartModalOpen(false)}
                 style={({ pressed }) => [styles.sheetCloseBtn, pressed && styles.pressed]}
               >
-                <Feather name="x" size={18} color="#dddddd" />
+                <Feather name="x" size={18} color={palette.iconMuted} />
               </Pressable>
             </View>
             <View style={styles.sheetOptions}>
@@ -566,342 +573,347 @@ export default function Settings() {
   );
 }
 
-const styles = StyleSheet.create({
-  screen: {
-    flex: 1,
-    backgroundColor: '#000000',
-  },
-  content: {
-    paddingHorizontal: 18,
-    gap: 24,
-  },
-  header: {
-    minHeight: 42,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  headerTitle: {
-    color: '#ffffff',
-    fontSize: 22,
-    fontFamily: fonts.semibold,
-    letterSpacing: -0.3,
-  },
-  section: {
-    gap: 10,
-  },
-  sectionTitle: {
-    color: '#f5f5f7',
-    fontSize: 20,
-    fontFamily: fonts.semibold,
-    letterSpacing: -0.3,
-    paddingLeft: 2,
-  },
-  appearanceCard: {
-    backgroundColor: '#141416',
-    borderRadius: 20,
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: 'rgba(255, 255, 255, 0.1)',
-    padding: 14,
-  },
-  appearanceGrid: {
-    flexDirection: 'row',
-    gap: 12,
-  },
-  appearanceOption: {
-    flex: 1,
-    alignItems: 'center',
-    gap: 9,
-  },
-  previewRing: {
-    width: '100%',
-    aspectRatio: 1,
-    borderRadius: 18,
-    padding: 3,
-    borderWidth: 1.5,
-    borderColor: 'transparent',
-  },
-  previewRingSelected: {
-    borderColor: '#ffffff',
-  },
-  previewBox: {
-    flex: 1,
-    borderRadius: 14,
-    overflow: 'hidden',
-    position: 'relative',
-  },
-  splitPreview: {
-    flex: 1,
-    flexDirection: 'row',
-  },
-  splitHalf: {
-    flex: 1,
-    overflow: 'hidden',
-    position: 'relative',
-  },
-  splitInnerLeft: {
-    position: 'absolute',
-    top: 0,
-    bottom: 0,
-    left: 0,
-    width: '200%',
-  },
-  splitInnerRight: {
-    position: 'absolute',
-    top: 0,
-    bottom: 0,
-    right: 0,
-    width: '200%',
-  },
-  mockupCanvas: {
-    flex: 1,
-    paddingTop: 15,
-    paddingHorizontal: 11,
-  },
-  mockupCanvasLight: {
-    backgroundColor: '#EAEAEF',
-  },
-  mockupCanvasDark: {
-    backgroundColor: '#242428',
-  },
-  mockupPhone: {
-    flex: 1,
-    borderTopLeftRadius: 12,
-    borderTopRightRadius: 12,
-    paddingTop: 7,
-    paddingHorizontal: 8,
-    gap: 6,
-    overflow: 'hidden',
-  },
-  mockupPhoneLight: {
-    backgroundColor: '#FFFFFF',
-  },
-  mockupPhoneDark: {
-    backgroundColor: '#161619',
-  },
-  mockupNotch: {
-    alignSelf: 'center',
-    width: '36%',
-    height: 4,
-    borderRadius: 2,
-    marginBottom: 4,
-  },
-  mockupNotchLight: {
-    backgroundColor: '#1C1C1E',
-  },
-  mockupNotchDark: {
-    backgroundColor: '#09090B',
-  },
-  mockupPill: {
-    width: '66%',
-    height: 8,
-    borderRadius: 4,
-    alignSelf: 'center',
-  },
-  mockupLine: {
-    width: '48%',
-    height: 5,
-    borderRadius: 2.5,
-  },
-  mockupBlock: {
-    flex: 1,
-    borderTopLeftRadius: 7,
-    borderTopRightRadius: 7,
-    marginTop: 2,
-  },
-  mockupBarLight: {
-    backgroundColor: '#E5E5EA',
-  },
-  mockupBarDark: {
-    backgroundColor: '#2A2A2E',
-  },
-  mockupBlockLight: {
-    backgroundColor: '#F2F2F7',
-  },
-  mockupBlockDark: {
-    backgroundColor: '#202024',
-  },
-  selectedDot: {
-    position: 'absolute',
-    left: 8,
-    bottom: 8,
-    width: 10,
-    height: 10,
-    borderRadius: 5,
-    backgroundColor: '#ffffff',
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: 'rgba(0, 0, 0, 0.28)',
-  },
-  appearanceLabel: {
-    color: '#8e8e93',
-    fontSize: 14,
-    fontFamily: fonts.medium,
-  },
-  appearanceLabelSelected: {
-    color: '#f5f5f7',
-    fontFamily: fonts.semibold,
-  },
-  groupCard: {
-    backgroundColor: '#141416',
-    borderRadius: 20,
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: 'rgba(255, 255, 255, 0.1)',
-    overflow: 'hidden',
-  },
-  row: {
-    minHeight: 56,
-    paddingHorizontal: 16,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: 12,
-  },
-  rowPressed: {
-    backgroundColor: 'rgba(255, 255, 255, 0.05)',
-  },
-  rowLeft: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 13,
-    flexShrink: 1,
-  },
-  iconSlot: {
-    width: 24,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  rowLabel: {
-    color: '#f5f5f7',
-    fontSize: 16,
-    fontFamily: fonts.regular,
-  },
-  rowRight: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-    maxWidth: '52%',
-  },
-  rowValue: {
-    color: '#8e8e93',
-    fontSize: 16,
-    fontFamily: fonts.regular,
-    flexShrink: 1,
-  },
-  mascotPreviewPill: {
-    width: 30,
-    height: 30,
-    borderRadius: 15,
-    backgroundColor: '#222226',
-    alignItems: 'center',
-    justifyContent: 'center',
-    overflow: 'hidden',
-  },
-  mascotThumb: {
-    width: 26,
-    height: 26,
-  },
-  divider: {
-    height: StyleSheet.hairlineWidth,
-    backgroundColor: 'rgba(255, 255, 255, 0.08)',
-    marginHorizontal: 16,
-  },
-  switchTrack: {
-    width: 50,
-    height: 30,
-    borderRadius: 15,
-    backgroundColor: '#39393D',
-    padding: 2,
-    justifyContent: 'center',
-  },
-  switchTrackOn: {
-    backgroundColor: '#34C759',
-  },
-  switchThumb: {
-    width: 26,
-    height: 26,
-    borderRadius: 13,
-    backgroundColor: '#ffffff',
-    boxShadow: '0 2px 4px rgba(0, 0, 0, 0.3)',
-  },
-  switchThumbOn: {
-    alignSelf: 'flex-end',
-  },
-  pressed: {
-    opacity: 0.75,
-  },
-  sheetBackdrop: {
-    flex: 1,
-    justifyContent: 'flex-end',
-    backgroundColor: 'rgba(0, 0, 0, 0.68)',
-  },
-  sheetContainer: {
-    width: '100%',
-    backgroundColor: '#141416',
-    borderTopLeftRadius: 28,
-    borderTopRightRadius: 28,
-    borderWidth: StyleSheet.hairlineWidth,
-    borderBottomWidth: 0,
-    borderColor: 'rgba(255, 255, 255, 0.12)',
-    paddingHorizontal: 20,
-    paddingTop: 10,
-    gap: 14,
-  },
-  sheetHandle: {
-    alignSelf: 'center',
-    width: 38,
-    height: 4,
-    borderRadius: 2,
-    backgroundColor: 'rgba(255, 255, 255, 0.2)',
-    marginBottom: 2,
-  },
-  sheetHeader: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-  },
-  sheetTitle: {
-    color: '#ffffff',
-    fontSize: 19,
-    fontFamily: fonts.bold,
-  },
-  sheetCloseBtn: {
-    width: 36,
-    height: 36,
-    borderRadius: 18,
-    backgroundColor: '#232326',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  sheetOptions: {
-    gap: 8,
-  },
-  sheetOptionRow: {
-    minHeight: 52,
-    paddingHorizontal: 16,
-    borderRadius: 16,
-    backgroundColor: '#1c1c1f',
-    borderWidth: 1,
-    borderColor: 'rgba(255, 255, 255, 0.06)',
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-  },
-  sheetOptionRowSelected: {
-    borderColor: '#ffffff',
-    backgroundColor: '#252529',
-  },
-  sheetOptionText: {
-    color: '#d1d1d6',
-    fontSize: 16,
-    fontFamily: fonts.medium,
-  },
-  sheetOptionTextSelected: {
-    color: '#ffffff',
-    fontFamily: fonts.semibold,
-  },
-  sheetOptionDot: {
-    width: 9,
-    height: 9,
-    borderRadius: 4.5,
-    backgroundColor: '#ffffff',
-  },
-});
+function createStyles(palette: AppThemePalette) {
+  return StyleSheet.create({
+    screen: {
+      flex: 1,
+      backgroundColor: palette.bg,
+    },
+    content: {
+      paddingHorizontal: 18,
+      gap: 24,
+    },
+    header: {
+      minHeight: 42,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    headerTitle: {
+      color: palette.text,
+      fontSize: 22,
+      fontFamily: fonts.semibold,
+      letterSpacing: -0.3,
+    },
+    section: {
+      gap: 10,
+    },
+    sectionTitle: {
+      color: palette.textPrimary,
+      fontSize: 20,
+      fontFamily: fonts.semibold,
+      letterSpacing: -0.3,
+      paddingLeft: 2,
+    },
+    appearanceCard: {
+      backgroundColor: palette.card,
+      borderRadius: 20,
+      borderWidth: StyleSheet.hairlineWidth,
+      borderColor: palette.borderCard,
+      padding: 14,
+    },
+    appearanceGrid: {
+      flexDirection: 'row',
+      gap: 12,
+    },
+    appearanceOption: {
+      flex: 1,
+      alignItems: 'center',
+      gap: 9,
+    },
+    previewRing: {
+      width: '100%',
+      aspectRatio: 1,
+      borderRadius: 18,
+      padding: 3,
+      borderWidth: 1.5,
+      borderColor: 'transparent',
+    },
+    previewRingSelected: {
+      borderColor: palette.selectionBorder,
+    },
+    previewBox: {
+      flex: 1,
+      borderRadius: 14,
+      overflow: 'hidden',
+      position: 'relative',
+      borderWidth: StyleSheet.hairlineWidth,
+      borderColor: palette.borderSubtle,
+    },
+    splitPreview: {
+      flex: 1,
+      flexDirection: 'row',
+    },
+    splitHalf: {
+      flex: 1,
+      overflow: 'hidden',
+      position: 'relative',
+    },
+    splitInnerLeft: {
+      position: 'absolute',
+      top: 0,
+      bottom: 0,
+      left: 0,
+      width: '200%',
+    },
+    splitInnerRight: {
+      position: 'absolute',
+      top: 0,
+      bottom: 0,
+      right: 0,
+      width: '200%',
+    },
+    mockupCanvas: {
+      flex: 1,
+      paddingTop: 15,
+      paddingHorizontal: 11,
+    },
+    mockupCanvasLight: {
+      backgroundColor: '#EAEAEF',
+    },
+    mockupCanvasDark: {
+      backgroundColor: '#242428',
+    },
+    mockupPhone: {
+      flex: 1,
+      borderTopLeftRadius: 12,
+      borderTopRightRadius: 12,
+      paddingTop: 7,
+      paddingHorizontal: 8,
+      gap: 6,
+      overflow: 'hidden',
+    },
+    mockupPhoneLight: {
+      backgroundColor: '#FFFFFF',
+    },
+    mockupPhoneDark: {
+      backgroundColor: '#161619',
+    },
+    mockupNotch: {
+      alignSelf: 'center',
+      width: '36%',
+      height: 4,
+      borderRadius: 2,
+      marginBottom: 4,
+    },
+    mockupNotchLight: {
+      backgroundColor: '#1C1C1E',
+    },
+    mockupNotchDark: {
+      backgroundColor: '#09090B',
+    },
+    mockupPill: {
+      width: '66%',
+      height: 8,
+      borderRadius: 4,
+      alignSelf: 'center',
+    },
+    mockupLine: {
+      width: '48%',
+      height: 5,
+      borderRadius: 2.5,
+    },
+    mockupBlock: {
+      flex: 1,
+      borderTopLeftRadius: 7,
+      borderTopRightRadius: 7,
+      marginTop: 2,
+    },
+    mockupBarLight: {
+      backgroundColor: '#E5E5EA',
+    },
+    mockupBarDark: {
+      backgroundColor: '#2A2A2E',
+    },
+    mockupBlockLight: {
+      backgroundColor: '#F2F2F7',
+    },
+    mockupBlockDark: {
+      backgroundColor: '#202024',
+    },
+    selectedDot: {
+      position: 'absolute',
+      left: 8,
+      bottom: 8,
+      width: 10,
+      height: 10,
+      borderRadius: 5,
+      backgroundColor: palette.selectedDotBg,
+      borderWidth: 1.5,
+      borderColor: palette.selectedDotBorder,
+    },
+    appearanceLabel: {
+      color: palette.textMuted,
+      fontSize: 14,
+      fontFamily: fonts.medium,
+    },
+    appearanceLabelSelected: {
+      color: palette.textPrimary,
+      fontFamily: fonts.semibold,
+    },
+    groupCard: {
+      backgroundColor: palette.card,
+      borderRadius: 20,
+      borderWidth: StyleSheet.hairlineWidth,
+      borderColor: palette.borderCard,
+      overflow: 'hidden',
+    },
+    row: {
+      minHeight: 56,
+      paddingHorizontal: 16,
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+      gap: 12,
+    },
+    rowPressed: {
+      backgroundColor: palette.surfacePressed,
+    },
+    rowLeft: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 13,
+      flexShrink: 1,
+    },
+    iconSlot: {
+      width: 24,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    rowLabel: {
+      color: palette.textPrimary,
+      fontSize: 16,
+      fontFamily: fonts.regular,
+    },
+    rowRight: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 8,
+      maxWidth: '52%',
+    },
+    rowValue: {
+      color: palette.textMuted,
+      fontSize: 16,
+      fontFamily: fonts.regular,
+      flexShrink: 1,
+    },
+    mascotPreviewPill: {
+      width: 30,
+      height: 30,
+      borderRadius: 15,
+      backgroundColor: palette.mascotPillBg,
+      alignItems: 'center',
+      justifyContent: 'center',
+      overflow: 'hidden',
+    },
+    mascotThumb: {
+      width: 26,
+      height: 26,
+    },
+    divider: {
+      height: StyleSheet.hairlineWidth,
+      backgroundColor: palette.divider,
+      marginHorizontal: 16,
+    },
+    switchTrack: {
+      width: 50,
+      height: 30,
+      borderRadius: 15,
+      backgroundColor: palette.switchTrackOff,
+      padding: 2,
+      justifyContent: 'center',
+    },
+    switchTrackOn: {
+      backgroundColor: palette.switchTrackOn,
+    },
+    switchThumb: {
+      width: 26,
+      height: 26,
+      borderRadius: 13,
+      backgroundColor: palette.switchThumb,
+      boxShadow: '0 2px 4px rgba(0, 0, 0, 0.25)',
+    },
+    switchThumbOn: {
+      alignSelf: 'flex-end',
+    },
+    pressed: {
+      opacity: 0.75,
+    },
+    sheetBackdrop: {
+      flex: 1,
+      justifyContent: 'flex-end',
+      backgroundColor: palette.sheetBackdrop,
+    },
+    sheetContainer: {
+      width: '100%',
+      backgroundColor: palette.sheetBg,
+      borderTopLeftRadius: 28,
+      borderTopRightRadius: 28,
+      borderWidth: StyleSheet.hairlineWidth,
+      borderBottomWidth: 0,
+      borderColor: palette.borderCard,
+      paddingHorizontal: 20,
+      paddingTop: 10,
+      gap: 14,
+      boxShadow: palette.sheetShadow,
+    },
+    sheetHandle: {
+      alignSelf: 'center',
+      width: 38,
+      height: 4,
+      borderRadius: 2,
+      backgroundColor: palette.sheetHandle,
+      marginBottom: 2,
+    },
+    sheetHeader: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+    },
+    sheetTitle: {
+      color: palette.text,
+      fontSize: 19,
+      fontFamily: fonts.bold,
+    },
+    sheetCloseBtn: {
+      width: 36,
+      height: 36,
+      borderRadius: 18,
+      backgroundColor: palette.iconButtonBg,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    sheetOptions: {
+      gap: 8,
+    },
+    sheetOptionRow: {
+      minHeight: 52,
+      paddingHorizontal: 16,
+      borderRadius: 16,
+      backgroundColor: palette.cardElevated,
+      borderWidth: 1,
+      borderColor: palette.borderSubtle,
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+    },
+    sheetOptionRowSelected: {
+      borderColor: palette.selectionBorder,
+      backgroundColor: palette.cardSelected,
+    },
+    sheetOptionText: {
+      color: palette.textSecondary,
+      fontSize: 16,
+      fontFamily: fonts.medium,
+    },
+    sheetOptionTextSelected: {
+      color: palette.text,
+      fontFamily: fonts.semibold,
+    },
+    sheetOptionDot: {
+      width: 9,
+      height: 9,
+      borderRadius: 4.5,
+      backgroundColor: palette.selectionBorder,
+    },
+  });
+}

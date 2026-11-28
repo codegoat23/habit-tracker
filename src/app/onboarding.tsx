@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
@@ -12,7 +12,6 @@ import {
   View,
 } from 'react-native';
 import { Feather } from '@expo/vector-icons';
-import { StatusBar } from 'expo-status-bar';
 import Animated, { FadeInLeft, FadeInRight } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
@@ -24,8 +23,9 @@ import {
 } from '@/components/onboarding/onboarding-steps';
 import { DEFAULT_MASCOT_ID, DEFAULT_USER_NAME } from '@/constants/mascots';
 import { completeOnboarding } from '@/db/habits';
-import { colors } from '@/theme/colors';
+import type { AppThemePalette } from '@/theme/colors';
 import { fonts } from '@/theme/fonts';
+import { useAppTheme } from '@/theme/theme-provider';
 import { syncAppIconWithMascot } from '@/utils/app-icon';
 import { syncAllWidgets } from '@/widgets/widget-sync';
 
@@ -33,6 +33,9 @@ const TOTAL_STEPS = 5;
 
 export default function OnboardingScreen() {
   const insets = useSafeAreaInsets();
+  const { palette } = useAppTheme();
+  const styles = useMemo(() => createStyles(palette), [palette]);
+
   const [step, setStep] = useState(0);
   const [direction, setDirection] = useState<'forward' | 'back'>('forward');
   const [name, setName] = useState('');
@@ -122,8 +125,6 @@ export default function OnboardingScreen() {
 
   return (
     <View style={styles.screen}>
-      <StatusBar style="light" />
-
       <View
         style={[
           styles.topBar,
@@ -139,7 +140,7 @@ export default function OnboardingScreen() {
               onPress={goBack}
               style={({ pressed }) => [styles.backButton, pressed && styles.pressed]}
             >
-              <Feather name="chevron-left" size={20} color="#f5f5f5" />
+              <Feather name="chevron-left" size={20} color={palette.icon} />
             </Pressable>
           ) : null}
         </View>
@@ -244,9 +245,11 @@ export default function OnboardingScreen() {
           ]}
         >
           {saving ? (
-            <ActivityIndicator color="#111111" />
+            <ActivityIndicator color={isFinalStep ? '#111111' : palette.primaryButtonText} />
           ) : (
-            <Text style={styles.primaryButtonText}>{ctaLabel}</Text>
+            <Text style={[styles.primaryButtonText, isFinalStep && styles.primaryButtonFinishText]}>
+              {ctaLabel}
+            </Text>
           )}
         </Pressable>
       </View>
@@ -254,97 +257,102 @@ export default function OnboardingScreen() {
   );
 }
 
-const styles = StyleSheet.create({
-  screen: {
-    flex: 1,
-    backgroundColor: colors.bg,
-  },
-  topBar: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingHorizontal: 18,
-    paddingBottom: 10,
-  },
-  topSideLeft: {
-    width: 60,
-    alignItems: 'flex-start',
-  },
-  topSideRight: {
-    width: 60,
-    alignItems: 'flex-end',
-  },
-  backButton: {
-    width: 40,
-    height: 40,
-    borderRadius: 20,
-    backgroundColor: '#1c1c1e',
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: 'rgba(255, 255, 255, 0.08)',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  dotsRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-  },
-  dot: {
-    width: 6,
-    height: 6,
-    borderRadius: 3,
-    backgroundColor: 'rgba(255, 255, 255, 0.18)',
-  },
-  dotPassed: {
-    backgroundColor: 'rgba(255, 255, 255, 0.45)',
-  },
-  dotActive: {
-    width: 20,
-    backgroundColor: '#ffffff',
-  },
-  skipButton: {
-    paddingHorizontal: 6,
-    paddingVertical: 8,
-  },
-  skipText: {
-    color: '#8e8e93',
-    fontSize: 14,
-    fontFamily: fonts.medium,
-  },
-  bodyScroll: {
-    flex: 1,
-  },
-  bodyContent: {
-    flexGrow: 1,
-    paddingHorizontal: 20,
-    paddingVertical: 10,
-  },
-  animatedStep: {
-    flex: 1,
-  },
-  footer: {
-    paddingHorizontal: 20,
-    paddingTop: 12,
-  },
-  primaryButton: {
-    height: 54,
-    borderRadius: 999,
-    backgroundColor: '#ffffff',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  primaryButtonFinish: {
-    backgroundColor: colors.green,
-  },
-  primaryButtonDisabled: {
-    opacity: 0.36,
-  },
-  primaryButtonText: {
-    color: '#111111',
-    fontSize: 16,
-    fontFamily: fonts.bold,
-  },
-  pressed: {
-    opacity: 0.74,
-  },
-});
+function createStyles(palette: AppThemePalette) {
+  return StyleSheet.create({
+    screen: {
+      flex: 1,
+      backgroundColor: palette.bg,
+    },
+    topBar: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+      paddingHorizontal: 18,
+      paddingBottom: 10,
+    },
+    topSideLeft: {
+      width: 60,
+      alignItems: 'flex-start',
+    },
+    topSideRight: {
+      width: 60,
+      alignItems: 'flex-end',
+    },
+    backButton: {
+      width: 40,
+      height: 40,
+      borderRadius: 20,
+      backgroundColor: palette.pillBg,
+      borderWidth: StyleSheet.hairlineWidth,
+      borderColor: palette.borderCard,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    dotsRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 6,
+    },
+    dot: {
+      width: 6,
+      height: 6,
+      borderRadius: 3,
+      backgroundColor: palette.dotInactive,
+    },
+    dotPassed: {
+      backgroundColor: palette.dotPassed,
+    },
+    dotActive: {
+      width: 20,
+      backgroundColor: palette.dotActive,
+    },
+    skipButton: {
+      paddingHorizontal: 6,
+      paddingVertical: 8,
+    },
+    skipText: {
+      color: palette.textMuted,
+      fontSize: 14,
+      fontFamily: fonts.medium,
+    },
+    bodyScroll: {
+      flex: 1,
+    },
+    bodyContent: {
+      flexGrow: 1,
+      paddingHorizontal: 20,
+      paddingVertical: 10,
+    },
+    animatedStep: {
+      flex: 1,
+    },
+    footer: {
+      paddingHorizontal: 20,
+      paddingTop: 12,
+    },
+    primaryButton: {
+      height: 54,
+      borderRadius: 999,
+      backgroundColor: palette.primaryButtonBg,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    primaryButtonFinish: {
+      backgroundColor: palette.green,
+    },
+    primaryButtonDisabled: {
+      opacity: 0.36,
+    },
+    primaryButtonText: {
+      color: palette.primaryButtonText,
+      fontSize: 16,
+      fontFamily: fonts.bold,
+    },
+    primaryButtonFinishText: {
+      color: '#111111',
+    },
+    pressed: {
+      opacity: 0.74,
+    },
+  });
+}

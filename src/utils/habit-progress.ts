@@ -186,10 +186,16 @@ export function buildHeatmapIntensity(habit: Habit, habitLogs: CheckIn[]) {
     }
   }
 
-  const getCellColor = (date: Date, key: string, future: boolean, accent: string) => {
-    if (future) return 'rgba(255, 255, 255, 0.05)';
+  const getCellColor = (
+    date: Date,
+    key: string,
+    future: boolean,
+    accent: string,
+    scheme: 'light' | 'dark' = 'dark',
+  ) => {
+    if (future) return scheme === 'light' ? 'rgba(0, 0, 0, 0.04)' : 'rgba(255, 255, 255, 0.05)';
     const dayCount = countsByDay.get(key) ?? 0;
-    if (dayCount <= 0) return 'rgba(255, 255, 255, 0.1)';
+    if (dayCount <= 0) return scheme === 'light' ? 'rgba(0, 0, 0, 0.09)' : 'rgba(255, 255, 255, 0.1)';
 
     let periodCount = dayCount;
     let periodTarget = target;

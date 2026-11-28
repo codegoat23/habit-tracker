@@ -1,10 +1,15 @@
 import { TargetPeriod, deleteHabit, getHabit, saveHabit } from '@/db/habits';
-import { colors } from '@/theme/colors';
+import {
+  ACCENT_COLORS,
+  getReadableAccent,
+  type AppThemePalette,
+} from '@/theme/colors';
 import { fonts } from '@/theme/fonts';
+import { useAppTheme } from '@/theme/theme-provider';
 import { TARGET_MAX_BY_PERIOD, formatHabitFrequency, getHabitTarget } from '@/utils/habit-progress';
 import { Feather } from '@expo/vector-icons';
 import { router } from 'expo-router';
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
@@ -20,7 +25,13 @@ import {
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-const HABIT_SWATCHES = [colors.pink, colors.green, colors.blue, colors.yellow, colors.purple];
+const HABIT_SWATCHES = [
+  ACCENT_COLORS.pink,
+  ACCENT_COLORS.green,
+  ACCENT_COLORS.blue,
+  ACCENT_COLORS.yellow,
+  ACCENT_COLORS.purple,
+];
 
 const PERIOD_OPTIONS: {
   value: TargetPeriod;
@@ -43,9 +54,12 @@ export function HabitSheet({ habitId }: HabitSheetProps) {
   const isEditing = Boolean(habitId);
   const insets = useSafeAreaInsets();
   const { height: screenHeight } = useWindowDimensions();
+  const { palette, resolvedTheme } = useAppTheme();
+  const styles = useMemo(() => createStyles(palette), [palette]);
+
   const [title, setTitle] = useState('');
   const [description, setDescription] = useState('');
-  const [color, setColor] = useState(colors.pink);
+  const [color, setColor] = useState<string>(ACCENT_COLORS.pink);
   const [targetPeriod, setTargetPeriod] = useState<TargetPeriod>('day');
   const [targetCount, setTargetCount] = useState(1);
   const [loading, setLoading] = useState(isEditing);
@@ -81,7 +95,7 @@ export function HabitSheet({ habitId }: HabitSheetProps) {
           const target = getHabitTarget(habit);
           setTitle(habit.title);
           setDescription(habit.description);
-          setColor(habit.color || colors.pink);
+          setColor(habit.color || ACCENT_COLORS.pink);
           setTargetPeriod(target.period);
           setTargetCount(target.count);
         }
@@ -169,6 +183,7 @@ export function HabitSheet({ habitId }: HabitSheetProps) {
   const preferredHeight = Math.max(470, Math.min(620, Math.round(screenHeight * 0.66)));
   const maxHeightAboveKeyboard = Math.max(300, screenHeight - keyboardHeight - insets.top - 16);
   const sheetHeight = Math.min(preferredHeight, maxHeightAboveKeyboard);
+  const readableColor = getReadableAccent(color, resolvedTheme);
 
   return (
     <View style={[styles.backdrop, { paddingBottom: keyboardHeight }]}>
@@ -199,7 +214,7 @@ export function HabitSheet({ habitId }: HabitSheetProps) {
                 onPress={handleDelete}
                 style={({ pressed }) => [styles.iconButton, pressed && styles.pressed]}
               >
-                <Feather name="trash-2" size={17} color="#ff6577" />
+                <Feather name="trash-2" size={17} color={palette.destructive} />
               </Pressable>
             ) : null}
             <Pressable
@@ -208,14 +223,14 @@ export function HabitSheet({ habitId }: HabitSheetProps) {
               onPress={handleClose}
               style={({ pressed }) => [styles.iconButton, pressed && styles.pressed]}
             >
-              <Feather name="x" size={18} color="#dddddd" />
+              <Feather name="x" size={18} color={palette.iconMuted} />
             </Pressable>
           </View>
         </View>
 
         {loading ? (
           <View style={styles.loadingWrap}>
-            <ActivityIndicator color={colors.green} />
+            <ActivityIndicator color={palette.chartGreen} />
           </View>
         ) : (
           <ScrollView
@@ -228,7 +243,7 @@ export function HabitSheet({ habitId }: HabitSheetProps) {
               value={title}
               onChangeText={setTitle}
               placeholder="Habit name"
-              placeholderTextColor="#737378"
+              placeholderTextColor={palette.placeholder}
               style={styles.titleInput}
               returnKeyType="next"
             />
@@ -237,7 +252,7 @@ export function HabitSheet({ habitId }: HabitSheetProps) {
               value={description}
               onChangeText={setDescription}
               placeholder="Description (optional)"
-              placeholderTextColor="#737378"
+              placeholderTextColor={palette.placeholder}
               multiline
               textAlignVertical="top"
               style={styles.descriptionInput}
@@ -246,7 +261,9 @@ export function HabitSheet({ habitId }: HabitSheetProps) {
             <View style={styles.goalSection}>
               <View style={styles.goalHeaderRow}>
                 <Text style={styles.sectionLabel}>Frequency</Text>
-                <Text style={[styles.goalSummary, { color }]}>{formatHabitFrequency(targetCount, targetPeriod)}</Text>
+                <Text style={[styles.goalSummary, { color: readableColor }]}>
+                  {formatHabitFrequency(targetCount, targetPeriod)}
+                </Text>
               </View>
 
               <View style={styles.periodSegment}>
@@ -283,7 +300,7 @@ export function HabitSheet({ habitId }: HabitSheetProps) {
                     pressed && styles.pressed,
                   ]}
                 >
-                  <Feather name="minus" size={17} color="#f5f5f5" />
+                  <Feather name="minus" size={17} color={palette.icon} />
                 </Pressable>
 
                 <View style={styles.stepperValueWrap}>
@@ -304,7 +321,7 @@ export function HabitSheet({ habitId }: HabitSheetProps) {
                     pressed && styles.pressed,
                   ]}
                 >
-                  <Feather name="plus" size={17} color="#f5f5f5" />
+                  <Feather name="plus" size={17} color={palette.icon} />
                 </Pressable>
               </View>
 
@@ -349,7 +366,7 @@ export function HabitSheet({ habitId }: HabitSheetProps) {
                     styles.swatch,
                     {
                       backgroundColor: swatch,
-                      borderColor: selected ? '#ffffff' : 'rgba(255, 255, 255, 0.14)',
+                      borderColor: selected ? palette.selectionBorder : palette.swatchBorder,
                     },
                     pressed && styles.pressed,
                   ]}
@@ -373,228 +390,230 @@ export function HabitSheet({ habitId }: HabitSheetProps) {
   );
 }
 
-const styles = StyleSheet.create({
-  backdrop: {
-    flex: 1,
-    justifyContent: 'flex-end',
-    backgroundColor: 'rgba(0, 0, 0, 0.62)',
-  },
-  sheet: {
-    width: '100%',
-    backgroundColor: '#141416',
-    borderTopLeftRadius: 28,
-    borderTopRightRadius: 28,
-    borderWidth: StyleSheet.hairlineWidth,
-    borderBottomWidth: 0,
-    borderColor: 'rgba(255, 255, 255, 0.12)',
-    paddingHorizontal: 20,
-    paddingTop: 10,
-    gap: 12,
-    boxShadow: '0 -12px 40px rgba(0, 0, 0, 0.65)',
-  },
-  handle: {
-    alignSelf: 'center',
-    width: 38,
-    height: 4,
-    borderRadius: 2,
-    backgroundColor: 'rgba(255, 255, 255, 0.2)',
-    marginBottom: 2,
-  },
-  header: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-  },
-  headerTitle: {
-    color: '#ffffff',
-    fontSize: 19,
-    fontFamily: fonts.bold,
-  },
-  headerActions: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-  },
-  iconButton: {
-    width: 36,
-    height: 36,
-    borderRadius: 18,
-    backgroundColor: '#232326',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  loadingWrap: {
-    flex: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  formScroll: {
-    flex: 1,
-  },
-  formContent: {
-    flexGrow: 1,
-    gap: 12,
-    paddingBottom: 6,
-  },
-  titleInput: {
-    color: '#f5f5f5',
-    fontSize: 15,
-    fontFamily: fonts.semibold,
-    backgroundColor: '#1d1d20',
-    borderRadius: 15,
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: 'rgba(255, 255, 255, 0.08)',
-    paddingHorizontal: 14,
-    paddingVertical: 12,
-  },
-  descriptionInput: {
-    minHeight: 74,
-    color: '#f5f5f5',
-    fontSize: 15,
-    lineHeight: 21,
-    fontFamily: fonts.regular,
-    backgroundColor: '#1d1d20',
-    borderRadius: 18,
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: 'rgba(255, 255, 255, 0.08)',
-    paddingHorizontal: 14,
-    paddingVertical: 12,
-  },
-  goalSection: {
-    gap: 10,
-  },
-  goalHeaderRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-  },
-  sectionLabel: {
-    color: '#9a9aa0',
-    fontSize: 12,
-    fontFamily: fonts.medium,
-  },
-  goalSummary: {
-    fontSize: 12,
-    fontFamily: fonts.semibold,
-  },
-  periodSegment: {
-    flexDirection: 'row',
-    padding: 4,
-    gap: 4,
-    borderRadius: 14,
-    backgroundColor: '#1d1d20',
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: 'rgba(255, 255, 255, 0.08)',
-  },
-  periodButton: {
-    flex: 1,
-    height: 34,
-    borderRadius: 10,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  periodLabel: {
-    color: '#a8a8b0',
-    fontSize: 13,
-    fontFamily: fonts.medium,
-  },
-  periodLabelActive: {
-    color: '#111111',
-    fontFamily: fonts.bold,
-  },
-  stepperRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingHorizontal: 6,
-    paddingVertical: 6,
-    borderRadius: 15,
-    backgroundColor: '#1d1d20',
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: 'rgba(255, 255, 255, 0.08)',
-  },
-  stepperButton: {
-    width: 38,
-    height: 38,
-    borderRadius: 12,
-    backgroundColor: '#28282c',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  stepperValueWrap: {
-    flexDirection: 'row',
-    alignItems: 'baseline',
-    gap: 6,
-  },
-  stepperCount: {
-    color: '#ffffff',
-    fontSize: 20,
-    fontFamily: fonts.bold,
-    fontVariant: ['tabular-nums'],
-  },
-  stepperUnit: {
-    color: '#9a9aa0',
-    fontSize: 13,
-    fontFamily: fonts.medium,
-  },
-  goalRow: {
-    flexDirection: 'row',
-    gap: 7,
-  },
-  goalPill: {
-    flex: 1,
-    height: 36,
-    borderRadius: 12,
-    backgroundColor: '#1d1d20',
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: 'rgba(255, 255, 255, 0.08)',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  goalText: {
-    color: '#c8c8ce',
-    fontSize: 13,
-    fontFamily: fonts.semibold,
-    fontVariant: ['tabular-nums'],
-  },
-  goalTextActive: {
-    color: '#111111',
-  },
-  footer: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: 12,
-    paddingTop: 2,
-  },
-  swatches: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 10,
-  },
-  swatch: {
-    width: 34,
-    height: 34,
-    borderRadius: 17,
-    borderWidth: 2,
-  },
-  saveButton: {
-    height: 42,
-    paddingHorizontal: 22,
-    borderRadius: 999,
-    backgroundColor: '#ffffff',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  saveButtonText: {
-    color: '#111111',
-    fontSize: 14,
-    fontFamily: fonts.bold,
-  },
-  pressed: {
-    opacity: 0.74,
-  },
-  disabled: {
-    opacity: 0.4,
-  },
-});
+function createStyles(palette: AppThemePalette) {
+  return StyleSheet.create({
+    backdrop: {
+      flex: 1,
+      justifyContent: 'flex-end',
+      backgroundColor: palette.sheetBackdropSoft,
+    },
+    sheet: {
+      width: '100%',
+      backgroundColor: palette.sheetBg,
+      borderTopLeftRadius: 28,
+      borderTopRightRadius: 28,
+      borderWidth: StyleSheet.hairlineWidth,
+      borderBottomWidth: 0,
+      borderColor: palette.borderCard,
+      paddingHorizontal: 20,
+      paddingTop: 10,
+      gap: 12,
+      boxShadow: palette.sheetShadow,
+    },
+    handle: {
+      alignSelf: 'center',
+      width: 38,
+      height: 4,
+      borderRadius: 2,
+      backgroundColor: palette.sheetHandle,
+      marginBottom: 2,
+    },
+    header: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+    },
+    headerTitle: {
+      color: palette.text,
+      fontSize: 19,
+      fontFamily: fonts.bold,
+    },
+    headerActions: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 8,
+    },
+    iconButton: {
+      width: 36,
+      height: 36,
+      borderRadius: 18,
+      backgroundColor: palette.iconButtonBg,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    loadingWrap: {
+      flex: 1,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    formScroll: {
+      flex: 1,
+    },
+    formContent: {
+      flexGrow: 1,
+      gap: 12,
+      paddingBottom: 6,
+    },
+    titleInput: {
+      color: palette.textPrimary,
+      fontSize: 15,
+      fontFamily: fonts.semibold,
+      backgroundColor: palette.cardNested,
+      borderRadius: 15,
+      borderWidth: StyleSheet.hairlineWidth,
+      borderColor: palette.borderSubtle,
+      paddingHorizontal: 14,
+      paddingVertical: 12,
+    },
+    descriptionInput: {
+      minHeight: 74,
+      color: palette.textPrimary,
+      fontSize: 15,
+      lineHeight: 21,
+      fontFamily: fonts.regular,
+      backgroundColor: palette.cardNested,
+      borderRadius: 18,
+      borderWidth: StyleSheet.hairlineWidth,
+      borderColor: palette.borderSubtle,
+      paddingHorizontal: 14,
+      paddingVertical: 12,
+    },
+    goalSection: {
+      gap: 10,
+    },
+    goalHeaderRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+    },
+    sectionLabel: {
+      color: palette.textMuted,
+      fontSize: 12,
+      fontFamily: fonts.medium,
+    },
+    goalSummary: {
+      fontSize: 12,
+      fontFamily: fonts.semibold,
+    },
+    periodSegment: {
+      flexDirection: 'row',
+      padding: 4,
+      gap: 4,
+      borderRadius: 14,
+      backgroundColor: palette.cardNested,
+      borderWidth: StyleSheet.hairlineWidth,
+      borderColor: palette.borderSubtle,
+    },
+    periodButton: {
+      flex: 1,
+      height: 34,
+      borderRadius: 10,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    periodLabel: {
+      color: palette.textMuted,
+      fontSize: 13,
+      fontFamily: fonts.medium,
+    },
+    periodLabelActive: {
+      color: '#111111',
+      fontFamily: fonts.bold,
+    },
+    stepperRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+      paddingHorizontal: 6,
+      paddingVertical: 6,
+      borderRadius: 15,
+      backgroundColor: palette.cardNested,
+      borderWidth: StyleSheet.hairlineWidth,
+      borderColor: palette.borderSubtle,
+    },
+    stepperButton: {
+      width: 38,
+      height: 38,
+      borderRadius: 12,
+      backgroundColor: palette.controlBg,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    stepperValueWrap: {
+      flexDirection: 'row',
+      alignItems: 'baseline',
+      gap: 6,
+    },
+    stepperCount: {
+      color: palette.text,
+      fontSize: 20,
+      fontFamily: fonts.bold,
+      fontVariant: ['tabular-nums'],
+    },
+    stepperUnit: {
+      color: palette.textMuted,
+      fontSize: 13,
+      fontFamily: fonts.medium,
+    },
+    goalRow: {
+      flexDirection: 'row',
+      gap: 7,
+    },
+    goalPill: {
+      flex: 1,
+      height: 36,
+      borderRadius: 12,
+      backgroundColor: palette.cardNested,
+      borderWidth: StyleSheet.hairlineWidth,
+      borderColor: palette.borderSubtle,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    goalText: {
+      color: palette.textSecondary,
+      fontSize: 13,
+      fontFamily: fonts.semibold,
+      fontVariant: ['tabular-nums'],
+    },
+    goalTextActive: {
+      color: '#111111',
+    },
+    footer: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+      gap: 12,
+      paddingTop: 2,
+    },
+    swatches: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 10,
+    },
+    swatch: {
+      width: 34,
+      height: 34,
+      borderRadius: 17,
+      borderWidth: 2,
+    },
+    saveButton: {
+      height: 42,
+      paddingHorizontal: 22,
+      borderRadius: 999,
+      backgroundColor: palette.primaryButtonBg,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    saveButtonText: {
+      color: palette.primaryButtonText,
+      fontSize: 14,
+      fontFamily: fonts.bold,
+    },
+    pressed: {
+      opacity: 0.74,
+    },
+    disabled: {
+      opacity: 0.4,
+    },
+  });
+}

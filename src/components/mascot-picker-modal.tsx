@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useMemo } from 'react';
 import {
   Modal,
   Pressable,
@@ -12,7 +12,9 @@ import { Feather } from '@expo/vector-icons';
 import { Image } from 'expo-image';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { MASCOT_LIST, getMascot } from '@/constants/mascots';
+import type { AppThemePalette } from '@/theme/colors';
 import { fonts } from '@/theme/fonts';
+import { useAppTheme } from '@/theme/theme-provider';
 import { supportsDynamicAppIcon } from '@/utils/app-icon';
 import type { AppIconChange } from '@hzblj/expo-app-icons';
 
@@ -33,6 +35,9 @@ export function MascotPickerModal({
 }: MascotPickerModalProps) {
   const insets = useSafeAreaInsets();
   const { height: screenHeight } = useWindowDimensions();
+  const { palette } = useAppTheme();
+  const styles = useMemo(() => createStyles(palette), [palette]);
+
   const activeMascot = getMascot(selectedMascotId);
   const dynamicIconSupported = supportsDynamicAppIcon();
 
@@ -72,7 +77,7 @@ export function MascotPickerModal({
               onPress={onClose}
               style={({ pressed }) => [styles.iconButton, pressed && styles.pressed]}
             >
-              <Feather name="x" size={18} color="#dddddd" />
+              <Feather name="x" size={18} color={palette.iconMuted} />
             </Pressable>
           </View>
 
@@ -161,139 +166,141 @@ export function MascotPickerModal({
   );
 }
 
-const styles = StyleSheet.create({
-  backdrop: {
-    flex: 1,
-    justifyContent: 'flex-end',
-    backgroundColor: 'rgba(0, 0, 0, 0.68)',
-  },
-  sheet: {
-    width: '100%',
-    backgroundColor: '#141416',
-    borderTopLeftRadius: 28,
-    borderTopRightRadius: 28,
-    borderWidth: StyleSheet.hairlineWidth,
-    borderBottomWidth: 0,
-    borderColor: 'rgba(255, 255, 255, 0.12)',
-    paddingHorizontal: 20,
-    paddingTop: 10,
-    gap: 14,
-    boxShadow: '0 -12px 40px rgba(0, 0, 0, 0.65)',
-  },
-  handle: {
-    alignSelf: 'center',
-    width: 38,
-    height: 4,
-    borderRadius: 2,
-    backgroundColor: 'rgba(255, 255, 255, 0.2)',
-    marginBottom: 2,
-  },
-  header: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-  },
-  headerTitle: {
-    color: '#ffffff',
-    fontSize: 19,
-    fontFamily: fonts.bold,
-  },
-  iconButton: {
-    width: 36,
-    height: 36,
-    borderRadius: 18,
-    backgroundColor: '#232326',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  scrollContent: {
-    gap: 16,
-    paddingBottom: 4,
-  },
-  heroCard: {
-    alignItems: 'center',
-    justifyContent: 'center',
-    paddingVertical: 18,
-    paddingHorizontal: 16,
-    borderRadius: 22,
-    backgroundColor: '#1b1b1e',
-    borderWidth: 1,
-    overflow: 'hidden',
-  },
-  heroGlow: {
-    position: 'absolute',
-    width: 150,
-    height: 150,
-    borderRadius: 75,
-  },
-  heroImage: {
-    width: 144,
-    height: 144,
-  },
-  iconHint: {
-    color: '#8e8e93',
-    fontSize: 12.5,
-    fontFamily: fonts.regular,
-    marginTop: 8,
-    textAlign: 'center',
-  },
-  grid: {
-    gap: 10,
-  },
-  gridRow: {
-    flexDirection: 'row',
-    gap: 10,
-  },
-  tile: {
-    flex: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
-    paddingVertical: 12,
-    paddingHorizontal: 8,
-    borderRadius: 18,
-    backgroundColor: '#1c1c1f',
-    borderWidth: 1.5,
-    borderColor: 'rgba(255, 255, 255, 0.06)',
-  },
-  tileSpacer: {
-    flex: 1,
-  },
-  tileSelected: {
-    borderColor: '#ffffff',
-    backgroundColor: '#252529',
-  },
-  tileImageWrap: {
-    width: 68,
-    height: 68,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  tileImage: {
-    width: 64,
-    height: 64,
-  },
-  selectedDot: {
-    position: 'absolute',
-    left: 0,
-    bottom: 0,
-    width: 10,
-    height: 10,
-    borderRadius: 5,
-    backgroundColor: '#ffffff',
-  },
-  doneButton: {
-    height: 46,
-    borderRadius: 999,
-    backgroundColor: '#ffffff',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  doneButtonText: {
-    color: '#111111',
-    fontSize: 15,
-    fontFamily: fonts.bold,
-  },
-  pressed: {
-    opacity: 0.74,
-  },
-});
+function createStyles(palette: AppThemePalette) {
+  return StyleSheet.create({
+    backdrop: {
+      flex: 1,
+      justifyContent: 'flex-end',
+      backgroundColor: palette.sheetBackdrop,
+    },
+    sheet: {
+      width: '100%',
+      backgroundColor: palette.sheetBg,
+      borderTopLeftRadius: 28,
+      borderTopRightRadius: 28,
+      borderWidth: StyleSheet.hairlineWidth,
+      borderBottomWidth: 0,
+      borderColor: palette.borderCard,
+      paddingHorizontal: 20,
+      paddingTop: 10,
+      gap: 14,
+      boxShadow: palette.sheetShadow,
+    },
+    handle: {
+      alignSelf: 'center',
+      width: 38,
+      height: 4,
+      borderRadius: 2,
+      backgroundColor: palette.sheetHandle,
+      marginBottom: 2,
+    },
+    header: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+    },
+    headerTitle: {
+      color: palette.text,
+      fontSize: 19,
+      fontFamily: fonts.bold,
+    },
+    iconButton: {
+      width: 36,
+      height: 36,
+      borderRadius: 18,
+      backgroundColor: palette.iconButtonBg,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    scrollContent: {
+      gap: 16,
+      paddingBottom: 4,
+    },
+    heroCard: {
+      alignItems: 'center',
+      justifyContent: 'center',
+      paddingVertical: 18,
+      paddingHorizontal: 16,
+      borderRadius: 22,
+      backgroundColor: palette.cardElevated,
+      borderWidth: 1,
+      overflow: 'hidden',
+    },
+    heroGlow: {
+      position: 'absolute',
+      width: 150,
+      height: 150,
+      borderRadius: 75,
+    },
+    heroImage: {
+      width: 144,
+      height: 144,
+    },
+    iconHint: {
+      color: palette.textMuted,
+      fontSize: 12.5,
+      fontFamily: fonts.regular,
+      marginTop: 8,
+      textAlign: 'center',
+    },
+    grid: {
+      gap: 10,
+    },
+    gridRow: {
+      flexDirection: 'row',
+      gap: 10,
+    },
+    tile: {
+      flex: 1,
+      alignItems: 'center',
+      justifyContent: 'center',
+      paddingVertical: 12,
+      paddingHorizontal: 8,
+      borderRadius: 18,
+      backgroundColor: palette.cardElevated,
+      borderWidth: 1.5,
+      borderColor: palette.borderSubtle,
+    },
+    tileSpacer: {
+      flex: 1,
+    },
+    tileSelected: {
+      borderColor: palette.selectionBorder,
+      backgroundColor: palette.cardSelected,
+    },
+    tileImageWrap: {
+      width: 68,
+      height: 68,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    tileImage: {
+      width: 64,
+      height: 64,
+    },
+    selectedDot: {
+      position: 'absolute',
+      left: 0,
+      bottom: 0,
+      width: 10,
+      height: 10,
+      borderRadius: 5,
+      backgroundColor: palette.selectionBorder,
+    },
+    doneButton: {
+      height: 46,
+      borderRadius: 999,
+      backgroundColor: palette.primaryButtonBg,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    doneButtonText: {
+      color: palette.primaryButtonText,
+      fontSize: 15,
+      fontFamily: fonts.bold,
+    },
+    pressed: {
+      opacity: 0.74,
+    },
+  });
+}

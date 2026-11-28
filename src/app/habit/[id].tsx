@@ -1,5 +1,20 @@
 import { CheckIn, Habit, getHabit, listCheckIns } from '@/db/habits';
+import {
+  getReadableAccent,
+  getTintedCardStyle,
+  type AppThemePalette,
+} from '@/theme/colors';
 import { fonts } from '@/theme/fonts';
+import { useAppTheme } from '@/theme/theme-provider';
+import {
+  buildHeatmapIntensity,
+  computeHabitStreak,
+  dateKey,
+  formatHabitFrequency,
+  getHabitTarget,
+  getPeriodProgress,
+  startOfWeek,
+} from '@/utils/habit-progress';
 import { Feather, Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
 import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -8,20 +23,7 @@ import { GestureDetector, usePanGesture } from 'react-native-gesture-handler';
 import Animated, { Easing, useAnimatedStyle, useSharedValue, withSpring, withTiming } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { scheduleOnRN } from 'react-native-worklets';
-import {
-  buildHeatmapIntensity,
-  computeHabitStreak,
-  dateKey,
-  formatHabitFrequency,
-  getHabitTarget,
-  getPeriodProgress,
-  rgbaFor,
-  startOfWeek,
-} from '@/utils/habit-progress';
 
-const BG = '#000000';
-const CARD = '#141414';
-const MUTED = '#888888';
 const weeksInView = 20;
 
 const monthYearFormatter = new Intl.DateTimeFormat(undefined, { month: 'long', year: 'numeric' });
@@ -53,6 +55,9 @@ export default function HabitDetail() {
   const id = Array.isArray(rawId) ? rawId[0] : rawId;
   const insets = useSafeAreaInsets();
   const { width: screenWidth } = useWindowDimensions();
+  const { palette, resolvedTheme } = useAppTheme();
+  const styles = useMemo(() => createStyles(palette), [palette]);
+
   const [habit, setHabit] = useState<Habit | null>(null);
   const [logs, setLogs] = useState<CheckIn[]>([]);
   const [monthOffset, setMonthOffset] = useState(0);
@@ -226,17 +231,17 @@ export default function HabitDetail() {
         return {
           key,
           color: intensity
-            ? intensity.getCellColor(date, key, future, accent)
+            ? intensity.getCellColor(date, key, future, accent, resolvedTheme)
             : future
-              ? 'rgba(255, 255, 255, 0.05)'
-              : 'rgba(255, 255, 255, 0.1)',
+              ? palette.heatmapFuture
+              : palette.heatmapEmpty,
         };
       }),
     );
     const last = new Date(oldest);
     last.setDate(last.getDate() + weeksInView * 7 - 1);
     return { weeks, range: `${shortDateYearFormatter.format(oldest)} — ${shortDateYearFormatter.format(last)}` };
-  }, [habit, logs, monthOffset]);
+  }, [habit, logs, monthOffset, palette.heatmapEmpty, palette.heatmapFuture, resolvedTheme]);
 
   const monthlyLogs = useMemo<MonthlyLogSection[]>(() => {
     const groups = new Map<string, MonthlyLogSection>();
@@ -260,13 +265,14 @@ export default function HabitDetail() {
 
   let content: React.ReactNode;
   if (loading) {
-    content = <View style={[styles.center, { paddingTop: insets.top }]}><ActivityIndicator color="#f4435d" /><Text style={styles.stateText}>Loading habit insights…</Text></View>;
+    content = <View style={[styles.center, { paddingTop: insets.top }]}><ActivityIndicator color={palette.pink} /><Text style={styles.stateText}>Loading habit insights…</Text></View>;
   } else if (error) {
     content = <View style={[styles.center, { padding: 28, paddingTop: insets.top + 28 }]}><Text style={styles.stateTitle}>Couldn’t load this habit</Text><Text style={styles.stateText}>{error}</Text><Pressable onPress={() => void load()} style={styles.retry}><Text style={styles.retryText}>Try again</Text></Pressable></View>;
   } else if (!habit) {
     content = <View style={[styles.center, { paddingTop: insets.top }]}><Text style={styles.stateTitle}>Habit not found</Text><Pressable onPress={closeDetail} style={styles.retry}><Text style={styles.retryText}>Go back</Text></Pressable></View>;
   } else {
     const accent = habit.color || '#f4435d';
+    const readableAccent = getReadableAccent(accent, resolvedTheme);
     const icon = initialsIcon(habit.title);
     const started = formatDate(habit.created_at.slice(0, 10), shortDateFormatter);
     const targetInfo = getHabitTarget(habit);
@@ -275,7 +281,7 @@ export default function HabitDetail() {
     const metricCard = (key: string, label: string, value: string, foot: React.ReactNode, glyph: React.ReactNode, valueSize = 48) => (
       <View key={key} style={styles.metricCard}>
         <View style={styles.metricTitle}>{glyph}<Text style={styles.metricLabel} numberOfLines={1}>{label}</Text></View>
-        <Text style={[styles.metricValue, { color: accent, fontSize: valueSize }]} numberOfLines={1} adjustsFontSizeToFit>{value}</Text>
+        <Text style={[styles.metricValue, { color: readableAccent, fontSize: valueSize }]} numberOfLines={1} adjustsFontSizeToFit>{value}</Text>
         {foot != null && <Text style={styles.metricFoot} numberOfLines={1}>{foot}</Text>}
         {key === 'progress' && <View style={styles.progressTrack}><View style={[styles.progressFill, { width: `${metrics.progress}%`, backgroundColor: accent }]} /></View>}
       </View>
@@ -294,15 +300,15 @@ export default function HabitDetail() {
         ListHeaderComponent={
           <View style={styles.listHeader}>
             <View style={styles.header}>
-              <Pressable accessibilityRole="button" accessibilityLabel="Edit habit" onPress={() => router.push(`/habit/edit/${habit.id}`)} style={styles.headerButton}><Feather name="edit-2" size={19} color="#dedede" /></Pressable>
+              <Pressable accessibilityRole="button" accessibilityLabel="Edit habit" onPress={() => router.push(`/habit/edit/${habit.id}`)} style={styles.headerButton}><Feather name="edit-2" size={19} color={palette.iconMuted} /></Pressable>
               <View style={styles.titleBlock}>
-                <View style={styles.titleLine}><MaterialCommunityIcons name={icon} size={25} color={accent} /><Text numberOfLines={1} style={styles.title}>{habit.title}</Text></View>
+                <View style={styles.titleLine}><MaterialCommunityIcons name={icon} size={25} color={readableAccent} /><Text numberOfLines={1} style={styles.title}>{habit.title}</Text></View>
                 <Text numberOfLines={1} style={styles.subtitle}>{frequencyLabel}</Text>
               </View>
-              <Pressable accessibilityRole="button" accessibilityLabel="Close habit details" onPress={closeDetail} style={styles.headerButton}><Feather name="x" size={23} color="#dedede" /></Pressable>
+              <Pressable accessibilityRole="button" accessibilityLabel="Close habit details" onPress={closeDetail} style={styles.headerButton}><Feather name="x" size={23} color={palette.iconMuted} /></Pressable>
             </View>
 
-            <View style={[styles.heatCard, { borderColor: rgbaFor(accent, 0.22), backgroundImage: `linear-gradient(180deg, ${rgbaFor(accent, 0.04)} 0%, ${rgbaFor(accent, 0.12)} 50%, ${rgbaFor(accent, 0.26)} 100%)` }]}>
+            <View style={[styles.heatCard, getTintedCardStyle(accent, resolvedTheme)]}>
               <View style={styles.heatGrid}>
                 <View style={styles.weekdayColumn}>{['M', 'T', 'W', 'T', 'F', 'S', 'S'].map((day, index) => <Text key={`${day}-${index}`} style={styles.weekday}>{day}</Text>)}</View>
                 <View style={styles.weeksGrid}>{heatmap.weeks.map((week, weekIndex) => (
@@ -312,17 +318,17 @@ export default function HabitDetail() {
                 ))}</View>
               </View>
               <View style={styles.rangeRow}>
-                <Pressable accessibilityLabel="Previous heatmap range" onPress={() => setMonthOffset((offset) => offset - 1)} style={styles.rangeButton}><Feather name="chevron-left" size={19} color="#f2e9ec" /></Pressable>
+                <Pressable accessibilityLabel="Previous heatmap range" onPress={() => setMonthOffset((offset) => offset - 1)} style={styles.rangeButton}><Feather name="chevron-left" size={19} color={palette.textPrimary} /></Pressable>
                 <Text style={styles.rangeText}>{heatmap.range}</Text>
-                <Pressable accessibilityLabel="Next heatmap range" onPress={() => setMonthOffset((offset) => Math.min(0, offset + 1))} disabled={monthOffset === 0} style={[styles.rangeButton, monthOffset === 0 && styles.disabled]}><Feather name="chevron-right" size={19} color="#f2e9ec" /></Pressable>
+                <Pressable accessibilityLabel="Next heatmap range" onPress={() => setMonthOffset((offset) => Math.min(0, offset + 1))} disabled={monthOffset === 0} style={[styles.rangeButton, monthOffset === 0 && styles.disabled]}><Feather name="chevron-right" size={19} color={palette.textPrimary} /></Pressable>
               </View>
             </View>
 
             <View style={styles.metricsGrid}>
-              {metricCard('streak', 'Streak', String(metrics.streak), <>Longest <Text style={styles.metricFootValue}>{metrics.longest} {metrics.streakUnitPlural}</Text></>, <Ionicons name="flame" size={17} color="#f2f2f2" />)}
-              {metricCard('total', 'Total Check-Ins', String(metrics.count), <>Started <Text style={styles.metricFootValue}>{started}</Text></>, <MaterialCommunityIcons name="format-list-checks" size={17} color="#f2f2f2" />)}
-              {metricCard('time', 'Avg. Log Time', metrics.avgTime, metrics.avgDate, <Feather name="clock" size={16} color="#f2f2f2" />, 40)}
-              {metricCard('progress', 'Goal Progress', `${metrics.progress}%`, metrics.progressLabel, <Feather name="target" size={17} color="#f2f2f2" />)}
+              {metricCard('streak', 'Streak', String(metrics.streak), <>Longest <Text style={styles.metricFootValue}>{metrics.longest} {metrics.streakUnitPlural}</Text></>, <Ionicons name="flame" size={17} color={palette.icon} />)}
+              {metricCard('total', 'Total Check-Ins', String(metrics.count), <>Started <Text style={styles.metricFootValue}>{started}</Text></>, <MaterialCommunityIcons name="format-list-checks" size={17} color={palette.icon} />)}
+              {metricCard('time', 'Avg. Log Time', metrics.avgTime, metrics.avgDate, <Feather name="clock" size={16} color={palette.icon} />, 40)}
+              {metricCard('progress', 'Goal Progress', `${metrics.progress}%`, metrics.progressLabel, <Feather name="target" size={17} color={palette.icon} />)}
             </View>
 
             <View style={styles.recordsHeader}><Text style={styles.recordsTitle}>Records</Text></View>
@@ -359,12 +365,92 @@ export default function HabitDetail() {
   );
 }
 
-const styles = StyleSheet.create({
-  overlay: { flex: 1, backgroundColor: 'transparent' },
-  backdrop: { backgroundColor: '#000000' },
-  screen: { flex: 1, backgroundColor: BG }, content: { paddingHorizontal: 18 }, listHeader: { gap: 19, marginBottom: 19 }, center: { flex: 1, backgroundColor: BG, alignItems: 'center', justifyContent: 'center', gap: 12 }, stateTitle: { color: '#fff', fontSize: 19, fontFamily: fonts.semibold }, stateText: { color: MUTED, fontSize: 14, fontFamily: fonts.regular, textAlign: 'center' }, retry: { paddingHorizontal: 18, paddingVertical: 11, borderRadius: 22, backgroundColor: CARD }, retryText: { color: '#fff', fontFamily: fonts.semibold },
-  header: { minHeight: 76, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12, marginBottom: 2 }, headerButton: { width: 48, height: 48, borderRadius: 24, backgroundColor: '#202022', alignItems: 'center', justifyContent: 'center' }, titleBlock: { flex: 1, alignItems: 'center', gap: 2 }, titleLine: { maxWidth: '100%', flexDirection: 'row', alignItems: 'center', gap: 8 }, title: { color: '#f6f6f6', fontSize: 19, fontFamily: fonts.medium, flexShrink: 1 }, subtitle: { color: MUTED, fontSize: 12, fontFamily: fonts.regular },
-  heatCard: { padding: 16, paddingTop: 18, paddingBottom: 13, borderRadius: 26, borderWidth: 0.5, backgroundColor: '#0b0b0d', overflow: 'hidden', gap: 14 }, heatGrid: { flexDirection: 'row', gap: 10 }, weekdayColumn: { justifyContent: 'space-between', paddingVertical: 1, width: 14 }, weekday: { color: '#d5cbd0', fontSize: 11, fontFamily: fonts.regular, height: 13, textAlign: 'center' }, weeksGrid: { flex: 1, flexDirection: 'row', justifyContent: 'space-between', gap: 3 }, weekColumn: { flex: 1, justifyContent: 'space-between', gap: 4 }, heatCell: { width: '100%', aspectRatio: 1, borderRadius: 3 }, rangeRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 6 }, rangeButton: { width: 34, height: 34, borderRadius: 17, backgroundColor: '#27161d', alignItems: 'center', justifyContent: 'center' }, rangeText: { color: '#f1e8ec', fontSize: 12, fontFamily: fonts.regular, flex: 1, textAlign: 'center' }, disabled: { opacity: 0.35 },
-  metricsGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 12 }, metricCard: { width: '48%', flexGrow: 1, flexBasis: '46%', minHeight: 186, padding: 18, borderRadius: 28, backgroundColor: 'transparent', backgroundImage: 'radial-gradient(circle at center, rgba(255, 255, 255, 0) 25%, rgba(255, 255, 255, 0.05) 62%, rgba(255, 255, 255, 0.14) 100%)', overflow: 'hidden', justifyContent: 'space-between', gap: 7, borderWidth: StyleSheet.hairlineWidth, borderColor: 'rgba(255, 255, 255, 0.12)' }, metricTitle: { flexDirection: 'row', alignItems: 'center', gap: 7 }, metricLabel: { color: '#f2f2f2', fontSize: 13, fontFamily: fonts.regular, flexShrink: 1 }, metricValue: { fontFamily: fonts.statNumber, letterSpacing: -1.5, fontVariant: ['tabular-nums'] }, metricFoot: { color: MUTED, fontSize: 12, fontFamily: fonts.regular }, metricFootValue: { color: '#ffffff', fontFamily: fonts.regular }, progressTrack: { height: 6, width: '100%', borderRadius: 4, backgroundColor: '#353535', overflow: 'hidden', marginTop: 2 }, progressFill: { height: '100%', borderRadius: 4 },
-  recordsHeader: { flexDirection: 'row', alignItems: 'center', marginTop: 4 }, recordsTitle: { color: '#fafafa', fontSize: 18, fontFamily: fonts.semibold }, monthHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 2, paddingVertical: 3, marginBottom: 7 }, monthHeaderSpaced: { marginTop: 12 }, monthTitle: { color: '#888', fontSize: 17, fontFamily: fonts.regular }, monthCount: { minWidth: 28, height: 25, paddingHorizontal: 8, borderRadius: 14, backgroundColor: '#f1f1f1', alignItems: 'center', justifyContent: 'center' }, monthCountText: { color: '#111', fontSize: 12, fontFamily: fonts.semibold }, recordRow: { minHeight: 57, paddingHorizontal: 17, marginBottom: 7, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', backgroundColor: CARD, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: '#292929' }, recordLast: { borderBottomWidth: 0, borderBottomLeftRadius: 17, borderBottomRightRadius: 17 }, recordDate: { flexDirection: 'row', alignItems: 'center', gap: 11 }, recordDot: { width: 7, height: 7, borderRadius: 4 }, recordDay: { color: '#f0f0f0', fontSize: 15, fontFamily: fonts.regular }, recordTime: { color: MUTED, fontSize: 14, fontFamily: fonts.regular, fontVariant: ['tabular-nums'] }, emptyRecords: { padding: 20, gap: 6, backgroundColor: CARD, borderRadius: 20 }, emptyTitle: { color: '#eee', fontSize: 16, fontFamily: fonts.semibold }, emptyText: { color: MUTED, fontSize: 13, lineHeight: 19, fontFamily: fonts.regular },
-});
+function createStyles(palette: AppThemePalette) {
+  return StyleSheet.create({
+    overlay: { flex: 1, backgroundColor: 'transparent' },
+    backdrop: { backgroundColor: '#000000' },
+    screen: { flex: 1, backgroundColor: palette.bg },
+    content: { paddingHorizontal: 18 },
+    listHeader: { gap: 19, marginBottom: 19 },
+    center: { flex: 1, backgroundColor: palette.bg, alignItems: 'center', justifyContent: 'center', gap: 12 },
+    stateTitle: { color: palette.text, fontSize: 19, fontFamily: fonts.semibold },
+    stateText: { color: palette.textMuted, fontSize: 14, fontFamily: fonts.regular, textAlign: 'center' },
+    retry: { paddingHorizontal: 18, paddingVertical: 11, borderRadius: 22, backgroundColor: palette.retryBg },
+    retryText: { color: palette.retryText, fontFamily: fonts.semibold },
+    header: { minHeight: 76, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12, marginBottom: 2 },
+    headerButton: {
+      width: 48,
+      height: 48,
+      borderRadius: 24,
+      backgroundColor: palette.headerButtonBg,
+      borderWidth: StyleSheet.hairlineWidth,
+      borderColor: palette.borderCard,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    titleBlock: { flex: 1, alignItems: 'center', gap: 2 },
+    titleLine: { maxWidth: '100%', flexDirection: 'row', alignItems: 'center', gap: 8 },
+    title: { color: palette.textPrimary, fontSize: 19, fontFamily: fonts.medium, flexShrink: 1 },
+    subtitle: { color: palette.textMuted, fontSize: 12, fontFamily: fonts.regular },
+    heatCard: { padding: 16, paddingTop: 18, paddingBottom: 13, borderRadius: 26, borderWidth: 0.5, backgroundColor: palette.cardSubtle, overflow: 'hidden', gap: 14 },
+    heatGrid: { flexDirection: 'row', gap: 10 },
+    weekdayColumn: { justifyContent: 'space-between', paddingVertical: 1, width: 14 },
+    weekday: { color: palette.textSecondary, fontSize: 11, fontFamily: fonts.regular, height: 13, textAlign: 'center' },
+    weeksGrid: { flex: 1, flexDirection: 'row', justifyContent: 'space-between', gap: 3 },
+    weekColumn: { flex: 1, justifyContent: 'space-between', gap: 4 },
+    heatCell: { width: '100%', aspectRatio: 1, borderRadius: 3 },
+    rangeRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 6 },
+    rangeButton: { width: 34, height: 34, borderRadius: 17, backgroundColor: palette.rangeButtonBg, alignItems: 'center', justifyContent: 'center' },
+    rangeText: { color: palette.textPrimary, fontSize: 12, fontFamily: fonts.regular, flex: 1, textAlign: 'center' },
+    disabled: { opacity: 0.35 },
+    metricsGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 12 },
+    metricCard: {
+      width: '48%',
+      flexGrow: 1,
+      flexBasis: '46%',
+      minHeight: 186,
+      padding: 18,
+      borderRadius: 28,
+      backgroundColor: palette.statCardBg,
+      backgroundImage: palette.statCardGradient,
+      overflow: 'hidden',
+      justifyContent: 'space-between',
+      gap: 7,
+      borderWidth: StyleSheet.hairlineWidth,
+      borderColor: palette.statCardBorder,
+    },
+    metricTitle: { flexDirection: 'row', alignItems: 'center', gap: 7 },
+    metricLabel: { color: palette.textPrimary, fontSize: 13, fontFamily: fonts.regular, flexShrink: 1 },
+    metricValue: { fontFamily: fonts.statNumber, letterSpacing: -1.5, fontVariant: ['tabular-nums'] },
+    metricFoot: { color: palette.textMuted, fontSize: 12, fontFamily: fonts.regular },
+    metricFootValue: { color: palette.text, fontFamily: fonts.regular },
+    progressTrack: { height: 6, width: '100%', borderRadius: 4, backgroundColor: palette.progressTrackSolid, overflow: 'hidden', marginTop: 2 },
+    progressFill: { height: '100%', borderRadius: 4 },
+    recordsHeader: { flexDirection: 'row', alignItems: 'center', marginTop: 4 },
+    recordsTitle: { color: palette.textPrimary, fontSize: 18, fontFamily: fonts.semibold },
+    monthHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 2, paddingVertical: 3, marginBottom: 7 },
+    monthHeaderSpaced: { marginTop: 12 },
+    monthTitle: { color: palette.textMuted, fontSize: 17, fontFamily: fonts.regular },
+    monthCount: { minWidth: 28, height: 25, paddingHorizontal: 8, borderRadius: 14, backgroundColor: palette.monthCountBg, alignItems: 'center', justifyContent: 'center' },
+    monthCountText: { color: palette.monthCountText, fontSize: 12, fontFamily: fonts.semibold },
+    recordRow: {
+      minHeight: 57,
+      paddingHorizontal: 17,
+      marginBottom: 7,
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+      backgroundColor: palette.card,
+      borderBottomWidth: StyleSheet.hairlineWidth,
+      borderBottomColor: palette.recordDivider,
+    },
+    recordLast: { borderBottomWidth: 0, borderBottomLeftRadius: 17, borderBottomRightRadius: 17 },
+    recordDate: { flexDirection: 'row', alignItems: 'center', gap: 11 },
+    recordDot: { width: 7, height: 7, borderRadius: 4 },
+    recordDay: { color: palette.textPrimary, fontSize: 15, fontFamily: fonts.regular },
+    recordTime: { color: palette.textMuted, fontSize: 14, fontFamily: fonts.regular, fontVariant: ['tabular-nums'] },
+    emptyRecords: { padding: 20, gap: 6, backgroundColor: palette.card, borderRadius: 20, borderWidth: StyleSheet.hairlineWidth, borderColor: palette.borderCard },
+    emptyTitle: { color: palette.textPrimary, fontSize: 16, fontFamily: fonts.semibold },
+    emptyText: { color: palette.textMuted, fontSize: 13, lineHeight: 19, fontFamily: fonts.regular },
+  });
+}

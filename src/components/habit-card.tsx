@@ -6,7 +6,13 @@ import {
   deleteLatestCheckInForDate,
   todayKey,
 } from '@/db/habits';
+import {
+  getReadableAccent,
+  getTintedCardStyle,
+  type AppThemePalette,
+} from '@/theme/colors';
 import { fonts } from '@/theme/fonts';
+import { useAppTheme } from '@/theme/theme-provider';
 import {
   buildHeatmapIntensity,
   dateKey,
@@ -46,6 +52,9 @@ export function HabitCard({
   weeks = [],
   width = '100%',
 }: HabitCardProps) {
+  const { palette, resolvedTheme } = useAppTheme();
+  const styles = useMemo(() => createStyles(palette), [palette]);
+
   const activeToday = today ?? todayKey();
   const referenceDate = useMemo(() => new Date(`${activeToday}T12:00:00`), [activeToday]);
   const [busy, setBusy] = useState(false);
@@ -92,6 +101,7 @@ export function HabitCard({
   const isPeriodComplete = progress.isPeriodComplete;
   const showCheckedState = progress.period === 'day' ? isPeriodComplete : progress.isCheckInLocked;
   const isCheckInDisabled = busy || progress.isCheckInLocked;
+  const readableAccent = getReadableAccent(habit.color, resolvedTheme);
 
   const checkinA11yLabel =
     progress.period === 'day'
@@ -109,11 +119,8 @@ export function HabitCard({
       style={[
         styles.habitCard,
         !showHeatmap && styles.habitCardCompact,
-        {
-          width,
-          borderColor: rgbaFor(habit.color, 0.22),
-          backgroundImage: `linear-gradient(180deg, ${rgbaFor(habit.color, 0.04)} 0%, ${rgbaFor(habit.color, 0.12)} 50%, ${rgbaFor(habit.color, 0.26)} 100%)`,
-        },
+        { width },
+        getTintedCardStyle(habit.color, resolvedTheme),
       ]}
     >
       <Pressable
@@ -133,7 +140,7 @@ export function HabitCard({
           <View style={styles.progressSection}>
             <View style={styles.progressStatBlock}>
               <Text
-                style={[styles.progressStatValue, { color: habit.color }]}
+                style={[styles.progressStatValue, { color: readableAccent }]}
                 numberOfLines={1}
                 adjustsFontSizeToFit
               >
@@ -167,7 +174,13 @@ export function HabitCard({
                     style={[
                       styles.heatCell,
                       {
-                        backgroundColor: intensity.getCellColor(day.date, day.key, day.future, habit.color),
+                        backgroundColor: intensity.getCellColor(
+                          day.date,
+                          day.key,
+                          day.future,
+                          habit.color,
+                          resolvedTheme,
+                        ),
                       },
                     ]}
                   />
@@ -191,7 +204,7 @@ export function HabitCard({
             onPress={() => void handleUndoCheckIn()}
             style={({ pressed }) => [styles.undoButton, pressed && styles.pressed]}
           >
-            <MaterialCommunityIcons name="arrow-u-left-top" size={20} color="#f5f5f5" />
+            <MaterialCommunityIcons name="arrow-u-left-top" size={20} color={palette.icon} />
           </Pressable>
         ) : null}
 
@@ -203,16 +216,16 @@ export function HabitCard({
           onPress={() => void handleAddCheckIn()}
           style={({ pressed }) => [
             styles.checkinButton,
-            { backgroundColor: showCheckedState ? 'rgba(255, 255, 255, 0.1)' : '#ffffff' },
+            { backgroundColor: showCheckedState ? palette.overlayButtonBg : palette.primaryButtonBg },
             showCheckedState && isPeriodComplete && {
               borderWidth: StyleSheet.hairlineWidth,
-              borderColor: rgbaFor(habit.color, 0.35),
+              borderColor: rgbaFor(habit.color, resolvedTheme === 'light' ? 0.45 : 0.35),
             },
             pressed && !isCheckInDisabled && styles.pressed,
           ]}
         >
           {showCheckedState ? (
-            <Ionicons name="checkmark-circle" size={24} color={isPeriodComplete ? habit.color : '#ffffff'} />
+            <Ionicons name="checkmark-circle" size={24} color={isPeriodComplete ? readableAccent : palette.text} />
           ) : (
             <Text style={styles.checkinText}>Check-in</Text>
           )}
@@ -259,7 +272,7 @@ export function HabitCardGrid({
   }, [showHeatmap, activeToday]);
 
   return (
-    <View style={styles.grid}>
+    <View style={gridStyles.grid}>
       {habits.map((habit) => (
         <HabitCard
           key={habit.id}
@@ -277,129 +290,134 @@ export function HabitCardGrid({
   );
 }
 
-const styles = StyleSheet.create({
+const gridStyles = StyleSheet.create({
   grid: {
     flexDirection: 'row',
     flexWrap: 'wrap',
     gap: 12,
     justifyContent: 'space-between',
   },
-  habitCard: {
-    minHeight: 204,
-    padding: 4,
-    borderRadius: 26,
-    borderWidth: 0.5,
-    backgroundColor: '#0b0b0d',
-    overflow: 'hidden',
-    gap: 10,
-  },
-  habitCardCompact: {
-    minHeight: 186,
-    padding: 6,
-    justifyContent: 'space-between',
-    gap: 12,
-  },
-  habitContent: {
-    paddingTop: 8,
-    paddingHorizontal: 8,
-    gap: 10,
-  },
-  habitContentCompact: {
-    paddingTop: 10,
-    paddingHorizontal: 10,
-    gap: 11,
-  },
-  habitTitleRow: {
-    minHeight: 20,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 7,
-  },
-  colorMark: {
-    width: 11,
-    height: 11,
-    borderRadius: 5.5,
-  },
-  habitName: {
-    flex: 1,
-    color: '#f4f4f4',
-    fontSize: 13,
-    fontFamily: fonts.semibold,
-  },
-  habitNameCompact: {
-    fontSize: 14,
-  },
-  progressSection: {
-    gap: 8,
-  },
-  progressStatBlock: {
-    gap: 2,
-  },
-  progressStatValue: {
-    fontSize: 48,
-    fontFamily: fonts.statNumber,
-    letterSpacing: -1.5,
-    fontVariant: ['tabular-nums'],
-  },
-  progressPeriod: {
-    color: '#a8a8b0',
-    fontSize: 12,
-    fontFamily: fonts.regular,
-  },
-  progressTrack: {
-    height: 6,
-    width: '100%',
-    borderRadius: 999,
-    backgroundColor: 'rgba(255, 255, 255, 0.12)',
-    overflow: 'hidden',
-  },
-  progressFill: {
-    height: '100%',
-    borderRadius: 999,
-  },
-  heatmapColumns: {
-    minHeight: 112,
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    gap: 3,
-  },
-  heatmapColumn: {
-    flex: 1,
-    justifyContent: 'space-between',
-    gap: 3,
-  },
-  heatCell: {
-    width: '100%',
-    flex: 1,
-    borderRadius: 3,
-  },
-  actionRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-  },
-  undoButton: {
-    width: 44,
-    height: 44,
-    borderRadius: 22,
-    backgroundColor: 'rgba(255, 255, 255, 0.1)',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  checkinButton: {
-    flex: 1,
-    height: 44,
-    borderRadius: 999,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  checkinText: {
-    color: '#111111',
-    fontSize: 13,
-    fontFamily: fonts.bold,
-    fontVariant: ['tabular-nums'],
-  },
-  pressed: {
-    opacity: 0.74,
-  },
 });
+
+function createStyles(palette: AppThemePalette) {
+  return StyleSheet.create({
+    habitCard: {
+      minHeight: 204,
+      padding: 4,
+      borderRadius: 26,
+      borderWidth: 0.5,
+      backgroundColor: palette.cardSubtle,
+      overflow: 'hidden',
+      gap: 10,
+    },
+    habitCardCompact: {
+      minHeight: 186,
+      padding: 6,
+      justifyContent: 'space-between',
+      gap: 12,
+    },
+    habitContent: {
+      paddingTop: 8,
+      paddingHorizontal: 8,
+      gap: 10,
+    },
+    habitContentCompact: {
+      paddingTop: 10,
+      paddingHorizontal: 10,
+      gap: 11,
+    },
+    habitTitleRow: {
+      minHeight: 20,
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 7,
+    },
+    colorMark: {
+      width: 11,
+      height: 11,
+      borderRadius: 5.5,
+    },
+    habitName: {
+      flex: 1,
+      color: palette.textPrimary,
+      fontSize: 13,
+      fontFamily: fonts.semibold,
+    },
+    habitNameCompact: {
+      fontSize: 14,
+    },
+    progressSection: {
+      gap: 8,
+    },
+    progressStatBlock: {
+      gap: 2,
+    },
+    progressStatValue: {
+      fontSize: 48,
+      fontFamily: fonts.statNumber,
+      letterSpacing: -1.5,
+      fontVariant: ['tabular-nums'],
+    },
+    progressPeriod: {
+      color: palette.textMuted,
+      fontSize: 12,
+      fontFamily: fonts.regular,
+    },
+    progressTrack: {
+      height: 6,
+      width: '100%',
+      borderRadius: 999,
+      backgroundColor: palette.progressTrack,
+      overflow: 'hidden',
+    },
+    progressFill: {
+      height: '100%',
+      borderRadius: 999,
+    },
+    heatmapColumns: {
+      minHeight: 112,
+      flexDirection: 'row',
+      justifyContent: 'space-between',
+      gap: 3,
+    },
+    heatmapColumn: {
+      flex: 1,
+      justifyContent: 'space-between',
+      gap: 3,
+    },
+    heatCell: {
+      width: '100%',
+      flex: 1,
+      borderRadius: 3,
+    },
+    actionRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 6,
+    },
+    undoButton: {
+      width: 44,
+      height: 44,
+      borderRadius: 22,
+      backgroundColor: palette.overlayButtonBg,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    checkinButton: {
+      flex: 1,
+      height: 44,
+      borderRadius: 999,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    checkinText: {
+      color: palette.primaryButtonText,
+      fontSize: 13,
+      fontFamily: fonts.bold,
+      fontVariant: ['tabular-nums'],
+    },
+    pressed: {
+      opacity: 0.74,
+    },
+  });
+}

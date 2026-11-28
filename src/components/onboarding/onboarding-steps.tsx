@@ -24,8 +24,9 @@ import {
   HabitCarouselCardPreview,
 } from '@/components/widget-preview-cards';
 import { DEFAULT_USER_NAME, getMascot } from '@/constants/mascots';
-import { colors } from '@/theme/colors';
+import { ACCENT_COLORS, type AppThemePalette } from '@/theme/colors';
 import { fonts } from '@/theme/fonts';
+import { useAppTheme } from '@/theme/theme-provider';
 import { rgbaFor } from '@/utils/habit-progress';
 import { buildDailyBriefingProps, type BriefingSourceData } from '@/widgets/briefing-data';
 import { buildHabitCarouselProps } from '@/widgets/carousel-data';
@@ -41,13 +42,13 @@ const APP_PILLARS = [
   },
   {
     kind: 'progress-ring' as const,
-    color: colors.blue,
+    color: ACCENT_COLORS.blue,
     title: 'Notes & progress insights',
   },
   {
     kind: 'icon' as const,
     icon: 'grid' as const,
-    color: colors.yellow,
+    color: ACCENT_COLORS.yellow,
     title: 'Live home screen widgets',
   },
 ];
@@ -86,6 +87,8 @@ function ProgressRingIcon({ color, size = 26 }: { color: string; size?: number }
 }
 
 export function WelcomeStep({ mascotId }: { mascotId: string }) {
+  const { palette } = useAppTheme();
+  const styles = useMemo(() => createStyles(palette), [palette]);
   const mascot = getMascot(mascotId);
 
   return (
@@ -139,6 +142,8 @@ export function NameStep({
   onChangeName: (next: string) => void;
   onSubmit: () => void;
 }) {
+  const { palette } = useAppTheme();
+  const styles = useMemo(() => createStyles(palette), [palette]);
   const waveAngle = useSharedValue(0);
 
   useEffect(() => {
@@ -182,7 +187,7 @@ export function NameStep({
           value={name}
           onChangeText={onChangeName}
           placeholder="Your name"
-          placeholderTextColor="#4e4e54"
+          placeholderTextColor={palette.placeholder}
           autoCapitalize="words"
           autoCorrect={false}
           maxLength={24}
@@ -202,6 +207,9 @@ export function MascotStep({
   selectedMascotId: string;
   onSelectMascot: (mascotId: string) => void;
 }) {
+  const { palette } = useAppTheme();
+  const styles = useMemo(() => createStyles(palette), [palette]);
+
   return (
     <View style={styles.stepWrap}>
       <View style={styles.headerBlock}>
@@ -227,6 +235,8 @@ export function WidgetStep({
   mascotId: string;
 }) {
   const { width: screenWidth } = useWindowDimensions();
+  const { palette } = useAppTheme();
+  const styles = useMemo(() => createStyles(palette), [palette]);
   const [widgetKind, setWidgetKind] = useState<'briefing' | 'carousel'>('briefing');
 
   const previewSource = useMemo<BriefingSourceData>(
@@ -311,6 +321,8 @@ export function ReadyStep({
   name: string;
   mascotId: string;
 }) {
+  const { palette } = useAppTheme();
+  const styles = useMemo(() => createStyles(palette), [palette]);
   const mascot = getMascot(mascotId);
   const displayName = (name.trim() || DEFAULT_USER_NAME).toUpperCase();
 
@@ -343,142 +355,144 @@ export function ReadyStep({
   );
 }
 
-const styles = StyleSheet.create({
-  stepWrap: {
-    flex: 1,
-    justifyContent: 'center',
-    gap: 24,
-  },
-  headerBlock: {
-    alignItems: 'center',
-    gap: 10,
-    paddingHorizontal: 8,
-  },
-  title: {
-    color: '#ffffff',
-    fontSize: 34,
-    lineHeight: 40,
-    fontFamily: fonts.bold,
-    letterSpacing: -0.9,
-    textAlign: 'center',
-  },
-  subtitle: {
-    color: '#8e8e93',
-    fontSize: 15,
-    lineHeight: 22,
-    fontFamily: fonts.regular,
-    textAlign: 'center',
-    maxWidth: 310,
-  },
-  // Welcome
-  welcomeHero: {
-    alignItems: 'center',
-    justifyContent: 'center',
-    height: 176,
-  },
-  welcomeGlow: {
-    position: 'absolute',
-    width: 172,
-    height: 172,
-    borderRadius: 86,
-  },
-  welcomeMascot: {
-    width: 156,
-    height: 156,
-  },
-  pillarsCard: {
-    backgroundColor: '#141416',
-    borderRadius: 24,
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: 'rgba(255, 255, 255, 0.1)',
-    paddingVertical: 6,
-    paddingHorizontal: 16,
-  },
-  pillarRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 14,
-    paddingVertical: 15,
-  },
-  pillarDivider: {
-    height: StyleSheet.hairlineWidth,
-    backgroundColor: 'rgba(255, 255, 255, 0.08)',
-  },
-  pillarIconWrap: {
-    width: 30,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  pillarTitle: {
-    flex: 1,
-    color: '#f5f5f7',
-    fontSize: 16,
-    fontFamily: fonts.semibold,
-  },
-  // Name
-  handWrap: {
-    alignItems: 'center',
-    justifyContent: 'center',
-    paddingVertical: 10,
-  },
-  handImage: {
-    width: 148,
-    height: 148,
-  },
-  nameFieldWrap: {
-    paddingHorizontal: 8,
-    gap: 6,
-  },
-  inputLabel: {
-    color: '#8e8e93',
-    fontSize: 14,
-    fontFamily: fonts.medium,
-  },
-  nameInput: {
-    color: '#ffffff',
-    fontSize: 28,
-    fontFamily: fonts.bold,
-    letterSpacing: -0.5,
-    paddingVertical: 10,
-    borderBottomWidth: 1.5,
-    borderBottomColor: 'rgba(255, 255, 255, 0.24)',
-  },
-  // Widgets
-  widgetTabs: {
-    flexDirection: 'row',
-    backgroundColor: '#141416',
-    borderRadius: 14,
-    padding: 4,
-    gap: 4,
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: 'rgba(255, 255, 255, 0.08)',
-  },
-  widgetTab: {
-    flex: 1,
-    height: 36,
-    borderRadius: 10,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  widgetTabActive: {
-    backgroundColor: '#25252a',
-  },
-  widgetTabText: {
-    color: '#8e8e93',
-    fontSize: 13.5,
-    fontFamily: fonts.semibold,
-  },
-  widgetTabTextActive: {
-    color: '#ffffff',
-  },
-  widgetStage: {
-    paddingVertical: 18,
-    paddingHorizontal: 10,
-    borderRadius: 26,
-    backgroundColor: '#09090b',
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: 'rgba(255, 255, 255, 0.09)',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-});
+function createStyles(palette: AppThemePalette) {
+  return StyleSheet.create({
+    stepWrap: {
+      flex: 1,
+      justifyContent: 'center',
+      gap: 24,
+    },
+    headerBlock: {
+      alignItems: 'center',
+      gap: 10,
+      paddingHorizontal: 8,
+    },
+    title: {
+      color: palette.text,
+      fontSize: 34,
+      lineHeight: 40,
+      fontFamily: fonts.bold,
+      letterSpacing: -0.9,
+      textAlign: 'center',
+    },
+    subtitle: {
+      color: palette.textMuted,
+      fontSize: 15,
+      lineHeight: 22,
+      fontFamily: fonts.regular,
+      textAlign: 'center',
+      maxWidth: 310,
+    },
+    // Welcome
+    welcomeHero: {
+      alignItems: 'center',
+      justifyContent: 'center',
+      height: 176,
+    },
+    welcomeGlow: {
+      position: 'absolute',
+      width: 172,
+      height: 172,
+      borderRadius: 86,
+    },
+    welcomeMascot: {
+      width: 156,
+      height: 156,
+    },
+    pillarsCard: {
+      backgroundColor: palette.card,
+      borderRadius: 24,
+      borderWidth: StyleSheet.hairlineWidth,
+      borderColor: palette.borderCard,
+      paddingVertical: 6,
+      paddingHorizontal: 16,
+    },
+    pillarRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 14,
+      paddingVertical: 15,
+    },
+    pillarDivider: {
+      height: StyleSheet.hairlineWidth,
+      backgroundColor: palette.divider,
+    },
+    pillarIconWrap: {
+      width: 30,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    pillarTitle: {
+      flex: 1,
+      color: palette.textPrimary,
+      fontSize: 16,
+      fontFamily: fonts.semibold,
+    },
+    // Name
+    handWrap: {
+      alignItems: 'center',
+      justifyContent: 'center',
+      paddingVertical: 10,
+    },
+    handImage: {
+      width: 148,
+      height: 148,
+    },
+    nameFieldWrap: {
+      paddingHorizontal: 8,
+      gap: 6,
+    },
+    inputLabel: {
+      color: palette.textMuted,
+      fontSize: 14,
+      fontFamily: fonts.medium,
+    },
+    nameInput: {
+      color: palette.text,
+      fontSize: 28,
+      fontFamily: fonts.bold,
+      letterSpacing: -0.5,
+      paddingVertical: 10,
+      borderBottomWidth: 1.5,
+      borderBottomColor: palette.borderStrong,
+    },
+    // Widgets
+    widgetTabs: {
+      flexDirection: 'row',
+      backgroundColor: palette.card,
+      borderRadius: 14,
+      padding: 4,
+      gap: 4,
+      borderWidth: StyleSheet.hairlineWidth,
+      borderColor: palette.borderCard,
+    },
+    widgetTab: {
+      flex: 1,
+      height: 36,
+      borderRadius: 10,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    widgetTabActive: {
+      backgroundColor: palette.cardSelected,
+    },
+    widgetTabText: {
+      color: palette.textMuted,
+      fontSize: 13.5,
+      fontFamily: fonts.semibold,
+    },
+    widgetTabTextActive: {
+      color: palette.text,
+    },
+    widgetStage: {
+      paddingVertical: 18,
+      paddingHorizontal: 10,
+      borderRadius: 26,
+      backgroundColor: palette.widgetStageBg,
+      borderWidth: StyleSheet.hairlineWidth,
+      borderColor: palette.borderCard,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+  });
+}
