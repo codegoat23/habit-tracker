@@ -4,6 +4,7 @@ import { router, useLocalSearchParams } from 'expo-router';
 import { Button, Field, Label } from '@/components/ui';
 import { listCheckIns, updateCheckIn } from '@/db/habits';
 import { useAppTheme } from '@/theme/theme-provider';
+import { haptics } from '@/utils/haptics';
 
 export default function EditCheckIn() {
   const { id } = useLocalSearchParams<{ id: string }>();
@@ -35,12 +36,15 @@ export default function EditCheckIn() {
         title="Save check-in"
         onPress={async () => {
           if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) {
+            haptics.error();
             return Alert.alert('Invalid date', 'Use YYYY-MM-DD.');
           }
           try {
             await updateCheckIn(id, date, new Date(`${date}T${time || '12:00'}:00`).toISOString());
+            haptics.success();
             router.back();
           } catch (e) {
+            haptics.error();
             Alert.alert('Could not update', String(e));
           }
         }}

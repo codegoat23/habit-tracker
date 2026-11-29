@@ -1,7 +1,8 @@
 import type { AppThemePalette } from '@/theme/colors';
 import { fonts } from '@/theme/fonts';
 import { useAppTheme } from '@/theme/theme-provider';
-import { Feather } from '@expo/vector-icons';
+import { haptics } from '@/utils/haptics';
+import Feather from '@expo/vector-icons/Feather';
 import { useEffect, useMemo, useState } from 'react';
 import {
   Alert,
@@ -63,15 +64,18 @@ export function UserNameModal({
   const handleSave = async () => {
     const trimmed = name.trim();
     if (!trimmed) {
+      haptics.error();
       Alert.alert('Enter a name', 'Please enter the name you want shown on the home screen.');
       return;
     }
     setBusy(true);
     try {
       await onSave(trimmed);
+      haptics.success();
       Keyboard.dismiss();
       onClose();
     } catch (cause) {
+      haptics.error();
       Alert.alert('Could not save name', String(cause));
     } finally {
       setBusy(false);

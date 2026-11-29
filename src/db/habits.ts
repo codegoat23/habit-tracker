@@ -9,6 +9,67 @@ import {
 import { getDatabase } from './database';
 
 export type TargetPeriod = 'day' | 'week' | 'month';
+export type ReminderWeekday = 1 | 2 | 3 | 4 | 5 | 6 | 7;
+
+export const DEFAULT_REMINDER_TIME = '20:00';
+export const DEFAULT_MULTI_DAILY_REMINDER_TIME = '09:00';
+export const DEFAULT_REMINDER_INTERVAL_HOURS = 2;
+export const MAX_REMINDER_INTERVAL_HOURS = 12;
+export const ALL_REMINDER_WEEKDAYS: ReminderWeekday[] = [1, 2, 3, 4, 5, 6, 7];
+
+export function normalizeReminderTime(value?: string | null): string {
+  if (!value) return DEFAULT_REMINDER_TIME;
+  const match = /^(\d{1,2}):(\d{2})$/.exec(value.trim());
+  if (!match) return DEFAULT_REMINDER_TIME;
+  const hour = Number(match[1]);
+  const minute = Number(match[2]);
+  if (!Number.isInteger(hour) || !Number.isInteger(minute) || hour < 0 || hour > 23 || minute < 0 || minute > 59) {
+    return DEFAULT_REMINDER_TIME;
+  }
+  return `${String(hour).padStart(2, '0')}:${String(minute).padStart(2, '0')}`;
+}
+
+export function normalizeReminderIntervalHours(value?: number | null): number {
+  if (typeof value !== 'number' || !Number.isFinite(value)) return 0;
+  return Math.min(MAX_REMINDER_INTERVAL_HOURS, Math.max(0, Math.round(value)));
+}
+
+export function parseReminderWeekdays(value?: string | readonly number[] | null): ReminderWeekday[] {
+  const rawList = Array.isArray(value)
+    ? value
+    : typeof value === 'string'
+      ? value
+          .split(',')
+          .map((part) => part.trim())
+          .filter(Boolean)
+          .map((part) => Number(part))
+      : [];
+  const valid = new Set<ReminderWeekday>();
+  for (const item of rawList) {
+    if (Number.isInteger(item) && item >= 1 && item <= 7) {
+      valid.add(item as ReminderWeekday);
+    }
+  }
+  return [...valid].sort((a, b) => a - b);
+}
+
+export function serializeReminderWeekdays(value?: string | readonly number[] | null): string {
+  return parseReminderWeekdays(value).join(',');
+}
+
+export function getDefaultReminderWeekdays(targetCount: number): ReminderWeekday[] {
+  const presets: Record<number, ReminderWeekday[]> = {
+    1: [2],
+    2: [2, 5],
+    3: [2, 4, 6],
+    4: [2, 3, 5, 6],
+    5: [2, 3, 4, 5, 6],
+    6: [2, 3, 4, 5, 6, 7],
+    7: [1, 2, 3, 4, 5, 6, 7],
+  };
+  const clamped = Math.min(7, Math.max(1, Math.round(targetCount)));
+  return [...(presets[clamped] ?? [2])];
+}
 
 export type Habit = {
   id: string;
@@ -20,6 +81,10 @@ export type Habit = {
   target_per_week: number;
   target_count: number;
   target_period: TargetPeriod;
+  reminder_enabled: number;
+  reminder_time: string;
+  reminder_interval_hours: number;
+  reminder_weekdays: string;
 };
 
 export type CheckIn = { id: string; habit_id: string; completed_at: string; date: string };
@@ -70,6 +135,10 @@ export async function saveHabit(
     target_per_week?: number;
     target_count?: number;
     target_period?: TargetPeriod;
+    reminder_enabled?: boolean | number;
+    reminder_time?: string;
+    reminder_interval_hours?: number;
+    reminder_weekdays?: string | readonly ReminderWeekday[];
   },
   habitId?: string,
 ) {
@@ -78,21 +147,42 @@ export async function saveHabit(
   const rawCount = input.target_count ?? input.target_per_week ?? 3;
   const targetCount = Math.min(getMaxTargetCount(period), Math.max(1, Math.round(rawCount)));
   const legacyWeekly = Math.min(7, Math.max(1, targetCount));
+  const reminderEnabled = input.reminder_enabled ? 1 : 0;
+  const reminderTime = normalizeReminderTime(input.reminder_time);
+  const reminderIntervalHours =
+    period === 'day' && targetCount > 1
+      ? normalizeReminderIntervalHours(input.reminder_interval_hours)
+      : 0;
+  const parsedWeekdays = period === 'week' ? parseReminderWeekdays(input.reminder_weekdays) : [];
+  const reminderWeekdays =
+    period === 'week'
+      ? serializeReminderWeekdays(
+          parsedWeekdays.length > 0
+            ? parsedWeekdays
+            : reminderEnabled
+              ? getDefaultReminderWeekdays(targetCount)
+              : [],
+        )
+      : '';
 
   if (habitId) {
     await db.runAsync(
-      'UPDATE habits SET title=?,description=?,color=?,target_per_week=?,target_count=?,target_period=? WHERE id=?',
+      'UPDATE habits SET title=?,description=?,color=?,target_per_week=?,target_count=?,target_period=?,reminder_enabled=?,reminder_time=?,reminder_interval_hours=?,reminder_weekdays=? WHERE id=?',
       input.title.trim(),
       input.description.trim(),
       input.color,
       legacyWeekly,
       targetCount,
       period,
+      reminderEnabled,
+      reminderTime,
+      reminderIntervalHours,
+      reminderWeekdays,
       habitId,
     );
   } else {
     await db.runAsync(
-      'INSERT INTO habits(id,title,description,color,created_at,target_per_week,target_count,target_period) VALUES(?,?,?,?,?,?,?,?)',
+      'INSERT INTO habits(id,title,description,color,created_at,target_per_week,target_count,target_period,reminder_enabled,reminder_time,reminder_interval_hours,reminder_weekdays) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)',
       id(),
       input.title.trim(),
       input.description.trim(),
@@ -101,6 +191,10 @@ export async function saveHabit(
       legacyWeekly,
       targetCount,
       period,
+      reminderEnabled,
+      reminderTime,
+      reminderIntervalHours,
+      reminderWeekdays,
     );
   }
   notifyDatabaseChanged();

@@ -6,7 +6,9 @@ import { CheckIn, Habit, Note, getSetting, listCheckIns, listHabits, listNotes }
 import { getNoteTintedStyle, type AppThemePalette } from '@/theme/colors';
 import { fonts } from '@/theme/fonts';
 import { useAppTheme } from '@/theme/theme-provider';
-import { Feather, Ionicons } from '@expo/vector-icons';
+import { haptics } from '@/utils/haptics';
+import Feather from '@expo/vector-icons/Feather';
+import Ionicons from '@expo/vector-icons/Ionicons';
 import { Image } from 'expo-image';
 import { router, useFocusEffect } from 'expo-router';
 import { useCallback, useEffect, useMemo, useState } from 'react';
@@ -171,17 +173,20 @@ export default function Home() {
   }, [habits, notes, twoColumns]);
 
   const openNewNote = () => {
+    haptics.light();
     setAddMenuOpen(false);
     setEditingNote(null);
     setNoteModalOpen(true);
   };
 
   const openEditNote = (note: Note) => {
+    haptics.light();
     setEditingNote(note);
     setNoteModalOpen(true);
   };
 
   const openNewHabit = () => {
+    haptics.light();
     setAddMenuOpen(false);
     router.push('/habit/new');
   };
@@ -244,7 +249,10 @@ export default function Home() {
         refreshControl={
           <RefreshControl
             refreshing={refreshing}
-            onRefresh={() => void load(true)}
+            onRefresh={() => {
+              haptics.light();
+              void load(true);
+            }}
             tintColor={palette.chartGreen}
             colors={[palette.chartGreen]}
           />
@@ -256,7 +264,10 @@ export default function Home() {
             accessibilityRole="button"
             accessibilityLabel={`Current streak ${streak} ${streak === 1 ? 'day' : 'days'}`}
             onLayout={(event) => setStreakWidth(Math.round(event.nativeEvent.layout.width))}
-            onPress={() => router.navigate('/(tabs)/analysis')}
+            onPress={() => {
+              haptics.light();
+              router.navigate('/(tabs)/analysis');
+            }}
             style={({ pressed }) => [styles.streakButton, pressed && styles.pressed]}
           >
             <Ionicons name="flame" size={17} color={palette.icon} />
@@ -316,7 +327,10 @@ export default function Home() {
         accessibilityRole="button"
         accessibilityLabel="Add habit or note"
         accessibilityState={{ expanded: addMenuOpen }}
-        onPress={() => setAddMenuOpen((open) => !open)}
+        onPress={() => {
+          haptics.light();
+          setAddMenuOpen((open) => !open);
+        }}
         style={({ pressed }) => [styles.addButton, { bottom: fabBottom }, pressed && styles.pressed]}
       >
         <Feather name={addMenuOpen ? 'x' : 'plus'} size={24} color={palette.fabIcon} />

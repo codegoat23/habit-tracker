@@ -1,7 +1,7 @@
 import { Easing } from 'react-native';
 import { Tabs } from 'expo-router';
 import type { BottomTabNavigationOptions } from 'expo-router/tabs';
-import { Ionicons } from '@expo/vector-icons';
+import Ionicons from '@expo/vector-icons/Ionicons';
 import { useReducedMotion } from 'react-native-reanimated';
 import { FloatingTabBar } from '@/components/floating-tab-bar';
 import { useAppTheme } from '@/theme/theme-provider';

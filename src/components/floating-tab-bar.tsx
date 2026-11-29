@@ -12,6 +12,7 @@ import Animated, {
 } from 'react-native-reanimated';
 import type { AppThemePalette } from '@/theme/colors';
 import { useAppTheme } from '@/theme/theme-provider';
+import { haptics } from '@/utils/haptics';
 
 // Matches `styles.content.paddingHorizontal` in `src/app/(tabs)/habits.tsx`
 // so the tab bar spans from the left edge of the first habit card to the right edge of the second card.
@@ -199,6 +200,7 @@ export function FloatingTabBar({
                 canPreventDefault: true,
               });
               if (!focused && !event.defaultPrevented) {
+                haptics.selection();
                 navigateToTab(route.key);
               }
             };

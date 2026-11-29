@@ -20,12 +20,35 @@ import {
   rgbaFor,
   startOfWeek,
 } from '@/utils/habit-progress';
-import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
+import { haptics } from '@/utils/haptics';
+import Ionicons from '@expo/vector-icons/Ionicons';
 import { router } from 'expo-router';
 import { useMemo, useState } from 'react';
 import { Alert, Pressable, StyleSheet, Text, View, useWindowDimensions, type DimensionValue } from 'react-native';
+import Svg, { Path } from 'react-native-svg';
 
 export { rgbaFor };
+
+function UndoUTurnIcon({ size = 19, color }: { size?: number; color: string }) {
+  return (
+    <Svg width={size} height={size} viewBox="0 0 24 24" fill="none">
+      <Path
+        d="M9 14L4 9L9 4"
+        stroke={color}
+        strokeWidth={2.2}
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+      <Path
+        d="M4 9H14.5C17.5376 9 20 11.4624 20 14.5C20 17.5376 17.5376 20 14.5 20H9"
+        stroke={color}
+        strokeWidth={2.2}
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+    </Svg>
+  );
+}
 
 const WEEKS = 8;
 
@@ -69,11 +92,18 @@ export function HabitCard({
     if (busy || progress.isCheckInLocked) return;
     setBusy(true);
     try {
+      const completesGoal = !progress.isPeriodComplete && progress.done + 1 >= progress.target;
       const created = await createCheckInIfAllowed(habit, activeToday);
       if (created) {
+        if (completesGoal) {
+          haptics.goalComplete();
+        } else {
+          haptics.checkIn();
+        }
         await onChanged();
       }
     } catch (cause) {
+      haptics.error();
       Alert.alert('Could not update check-in', String(cause));
     } finally {
       setBusy(false);
@@ -89,8 +119,10 @@ export function HabitCard({
       } else {
         await deleteCheckInsForDate(habit.id, activeToday);
       }
+      haptics.undo();
       await onChanged();
     } catch (cause) {
+      haptics.error();
       Alert.alert('Could not undo check-in', String(cause));
     } finally {
       setBusy(false);
@@ -126,7 +158,10 @@ export function HabitCard({
       <Pressable
         accessibilityRole="button"
         accessibilityLabel={`Open ${habit.title} analysis`}
-        onPress={() => router.push({ pathname: '/habit/[id]', params: { id: habit.id } })}
+        onPress={() => {
+          haptics.light();
+          router.push({ pathname: '/habit/[id]', params: { id: habit.id } });
+        }}
         style={[styles.habitContent, !showHeatmap && styles.habitContentCompact]}
       >
         <View style={styles.habitTitleRow}>
@@ -204,7 +239,7 @@ export function HabitCard({
             onPress={() => void handleUndoCheckIn()}
             style={({ pressed }) => [styles.undoButton, pressed && styles.pressed]}
           >
-            <MaterialCommunityIcons name="arrow-u-left-top" size={20} color={palette.icon} />
+            <UndoUTurnIcon size={19} color={palette.icon} />
           </Pressable>
         ) : null}
 

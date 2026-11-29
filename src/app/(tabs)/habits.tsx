@@ -3,7 +3,8 @@ import { CheckIn, Habit, listCheckIns, listHabits, todayKey } from '@/db/habits'
 import type { AppThemePalette } from '@/theme/colors';
 import { fonts } from '@/theme/fonts';
 import { useAppTheme } from '@/theme/theme-provider';
-import { Feather } from '@expo/vector-icons';
+import { haptics } from '@/utils/haptics';
+import Feather from '@expo/vector-icons/Feather';
 import { router, useFocusEffect } from 'expo-router';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { ActivityIndicator, AppState, Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
@@ -57,7 +58,10 @@ export default function Habits() {
         refreshControl={
           <RefreshControl
             refreshing={loading}
-            onRefresh={load}
+            onRefresh={() => {
+              haptics.light();
+              void load();
+            }}
             tintColor={palette.chartGreen}
             colors={[palette.chartGreen]}
           />
@@ -98,7 +102,10 @@ export default function Habits() {
       <Pressable
         accessibilityRole="button"
         accessibilityLabel="Add habit"
-        onPress={() => router.push('/habit/new')}
+        onPress={() => {
+          haptics.light();
+          router.push('/habit/new');
+        }}
         style={[styles.addButton, { bottom: Math.max(insets.bottom, 12) + 76 }]}
       >
         <Feather name="plus" size={24} color={palette.fabIcon} />

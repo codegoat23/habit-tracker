@@ -3,7 +3,7 @@ import { Platform } from 'react-native';
 
 let databasePromise: Promise<SQLiteDatabase> | undefined;
 
-const DB_VERSION = 6;
+const DB_VERSION = 8;
 
 export function getDatabase() {
   databasePromise ??= openDatabaseAsync('habits.db').then(async (db) => {
@@ -26,7 +26,11 @@ export function getDatabase() {
               archived INTEGER NOT NULL DEFAULT 0 CHECK(archived IN (0,1)),
               target_per_week INTEGER NOT NULL DEFAULT 3 CHECK(target_per_week BETWEEN 1 AND 7),
               target_count INTEGER NOT NULL DEFAULT 3 CHECK(target_count >= 1),
-              target_period TEXT NOT NULL DEFAULT 'week' CHECK(target_period IN ('day','week','month'))
+              target_period TEXT NOT NULL DEFAULT 'week' CHECK(target_period IN ('day','week','month')),
+              reminder_enabled INTEGER NOT NULL DEFAULT 0 CHECK(reminder_enabled IN (0,1)),
+              reminder_time TEXT NOT NULL DEFAULT '20:00',
+              reminder_interval_hours INTEGER NOT NULL DEFAULT 0 CHECK(reminder_interval_hours >= 0 AND reminder_interval_hours <= 12),
+              reminder_weekdays TEXT NOT NULL DEFAULT ''
             );
             CREATE TABLE IF NOT EXISTS check_ins (
               id TEXT PRIMARY KEY NOT NULL,
@@ -58,6 +62,18 @@ export function getDatabase() {
           }
           if (!habitColumns.some((column) => column.name === 'target_period')) {
             await db.execAsync("ALTER TABLE habits ADD COLUMN target_period TEXT NOT NULL DEFAULT 'week' CHECK(target_period IN ('day','week','month'));");
+          }
+          if (!habitColumns.some((column) => column.name === 'reminder_enabled')) {
+            await db.execAsync('ALTER TABLE habits ADD COLUMN reminder_enabled INTEGER NOT NULL DEFAULT 0 CHECK(reminder_enabled IN (0,1));');
+          }
+          if (!habitColumns.some((column) => column.name === 'reminder_time')) {
+            await db.execAsync("ALTER TABLE habits ADD COLUMN reminder_time TEXT NOT NULL DEFAULT '20:00';");
+          }
+          if (!habitColumns.some((column) => column.name === 'reminder_interval_hours')) {
+            await db.execAsync('ALTER TABLE habits ADD COLUMN reminder_interval_hours INTEGER NOT NULL DEFAULT 0 CHECK(reminder_interval_hours >= 0 AND reminder_interval_hours <= 12);');
+          }
+          if (!habitColumns.some((column) => column.name === 'reminder_weekdays')) {
+            await db.execAsync("ALTER TABLE habits ADD COLUMN reminder_weekdays TEXT NOT NULL DEFAULT '';");
           }
 
           const checkInIndexes = await db.getAllAsync<{ name: string; unique: number }>("PRAGMA index_list('check_ins')");

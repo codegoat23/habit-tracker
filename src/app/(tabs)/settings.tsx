@@ -1,6 +1,7 @@
 import React, { useCallback, useMemo, useState } from 'react';
 import {
   Alert,
+  Linking,
   Modal,
   Pressable,
   ScrollView,
@@ -8,11 +9,13 @@ import {
   Text,
   View,
 } from 'react-native';
-import { Feather, Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
+import Feather from '@expo/vector-icons/Feather';
+import Ionicons from '@expo/vector-icons/Ionicons';
 import { Image } from 'expo-image';
 import { useFocusEffect } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { MascotPickerModal } from '@/components/mascot-picker-modal';
+import { ReminderTimeModal } from '@/components/reminder-time-modal';
 import { UserNameModal } from '@/components/user-name-modal';
 import { WidgetPreviewModal } from '@/components/widget-preview-modal';
 import {
@@ -20,11 +23,37 @@ import {
   DEFAULT_USER_NAME,
   getMascot,
 } from '@/constants/mascots';
-import { getSetting, resetDatabase, setSetting } from '@/db/habits';
+import {
+  DEFAULT_REMINDER_TIME,
+  getSetting,
+  listHabits,
+  normalizeReminderTime,
+  resetDatabase,
+  setSetting,
+} from '@/db/habits';
 import type { AppThemePalette, AppearanceMode } from '@/theme/colors';
 import { fonts } from '@/theme/fonts';
 import { useAppTheme } from '@/theme/theme-provider';
 import { syncAppIconWithMascot } from '@/utils/app-icon';
+import {
+  DEFAULT_HAPTICS_SETTING,
+  HAPTICS_SETTING_KEY,
+  haptics,
+  setHapticsEnabledCache,
+} from '@/utils/haptics';
+import {
+  DEFAULT_REMINDERS_SETTING,
+  REMINDERS_SETTING_KEY,
+  REMINDER_TIME_SETTING_KEY,
+  cancelAllHabitReminders,
+  formatReminderTime,
+  getNotificationPermissionStatus,
+  isNotificationsSupported,
+  requestNotificationPermission,
+  sendTestNotification,
+  syncScheduledNotifications,
+  type NotificationPermissionState,
+} from '@/utils/notifications';
 import type { AppIconChange } from '@hzblj/expo-app-icons';
 
 type WeekStartDay = 'Monday' | 'Sunday';
@@ -141,13 +170,18 @@ export default function Settings() {
 
   const [userName, setUserName] = useState(DEFAULT_USER_NAME);
   const [mascotId, setMascotId] = useState(DEFAULT_MASCOT_ID);
-  const [reminders, setReminders] = useState(true);
+  const [reminders, setReminders] = useState(false);
+  const [reminderTime, setReminderTime] = useState(DEFAULT_REMINDER_TIME);
+  const [habitReminderCount, setHabitReminderCount] = useState(0);
+  const [permissionStatus, setPermissionStatus] = useState<NotificationPermissionState>('undetermined');
+  const [testingNotification, setTestingNotification] = useState(false);
   const [weekStart, setWeekStart] = useState<WeekStartDay>('Monday');
-  const [haptics, setHaptics] = useState(false);
+  const [hapticsEnabled, setHapticsEnabled] = useState(true);
 
   const [nameModalOpen, setNameModalOpen] = useState(false);
   const [mascotModalOpen, setMascotModalOpen] = useState(false);
   const [iconChangeStatus, setIconChangeStatus] = useState<AppIconChange | null>(null);
+  const [reminderTimeModalOpen, setReminderTimeModalOpen] = useState(false);
   const [weekStartModalOpen, setWeekStartModalOpen] = useState(false);
   const [widgetPreviewOpen, setWidgetPreviewOpen] = useState(false);
 
@@ -157,21 +191,32 @@ export default function Settings() {
         storedName,
         storedMascot,
         storedReminders,
+        storedReminderTime,
         storedWeekStart,
         storedHaptics,
+        activeHabits,
+        permStatus,
       ] = await Promise.all([
         getSetting('userName', DEFAULT_USER_NAME),
         getSetting('mascot', DEFAULT_MASCOT_ID),
-        getSetting('reminders', 'On'),
+        getSetting(REMINDERS_SETTING_KEY, DEFAULT_REMINDERS_SETTING),
+        getSetting(REMINDER_TIME_SETTING_KEY, DEFAULT_REMINDER_TIME),
         getSetting('weekStart', 'Monday'),
-        getSetting('haptics', 'Off'),
+        getSetting(HAPTICS_SETTING_KEY, DEFAULT_HAPTICS_SETTING),
+        listHabits(false),
+        getNotificationPermissionStatus(),
       ]);
 
+      const nextHaptics = storedHaptics !== 'Off';
       setUserName(storedName.trim() || DEFAULT_USER_NAME);
       setMascotId(storedMascot || DEFAULT_MASCOT_ID);
       setReminders(storedReminders === 'On');
+      setReminderTime(normalizeReminderTime(storedReminderTime));
+      setHabitReminderCount(activeHabits.filter((habit) => Boolean(habit.reminder_enabled)).length);
+      setPermissionStatus(permStatus);
       setWeekStart(storedWeekStart === 'Sunday' ? 'Sunday' : 'Monday');
-      setHaptics(storedHaptics === 'On');
+      setHapticsEnabled(nextHaptics);
+      setHapticsEnabledCache(nextHaptics);
     } catch {
       // Keep current state if local storage read fails transiently.
     }
@@ -184,6 +229,22 @@ export default function Settings() {
   );
 
   const activeMascot = getMascot(mascotId);
+
+  const promptOpenNotificationSettings = () => {
+    Alert.alert(
+      'Notifications disabled',
+      'Enable notifications in your device settings to receive habit reminders.',
+      [
+        { text: 'Not now', style: 'cancel' },
+        {
+          text: 'Open Settings',
+          onPress: () => {
+            void Linking.openSettings();
+          },
+        },
+      ],
+    );
+  };
 
   const handleSaveName = async (nextName: string) => {
     await setSetting('userName', nextName);
@@ -198,26 +259,96 @@ export default function Settings() {
   };
 
   const handleSelectAppearance = async (mode: AppearanceMode) => {
+    haptics.selection();
     await setAppearanceMode(mode);
   };
 
   const handleToggleReminders = async (enabled: boolean) => {
-    setReminders(enabled);
-    await setSetting('reminders', enabled ? 'On' : 'Off');
+    if (!enabled) {
+      haptics.toggle(false);
+      setReminders(false);
+      await setSetting(REMINDERS_SETTING_KEY, 'Off');
+      await syncScheduledNotifications();
+      return;
+    }
+
+    if (!isNotificationsSupported()) {
+      haptics.warning();
+      Alert.alert('Unsupported platform', 'Local notification reminders are available on iOS and Android.');
+      return;
+    }
+
+    const perm = await requestNotificationPermission();
+    setPermissionStatus(perm.status);
+    if (!perm.granted) {
+      haptics.warning();
+      setReminders(false);
+      await setSetting(REMINDERS_SETTING_KEY, 'Off');
+      if (!perm.canAskAgain) {
+        promptOpenNotificationSettings();
+      }
+      return;
+    }
+
+    haptics.toggle(true);
+    setReminders(true);
+    await setSetting(REMINDERS_SETTING_KEY, 'On');
+    await syncScheduledNotifications();
+  };
+
+  const handleSaveReminderTime = async (nextTime: string) => {
+    const normalized = normalizeReminderTime(nextTime);
+    setReminderTime(normalized);
+    await setSetting(REMINDER_TIME_SETTING_KEY, normalized);
+    await syncScheduledNotifications();
+  };
+
+  const handleSendTestNotification = async () => {
+    if (testingNotification) return;
+    if (!isNotificationsSupported()) {
+      haptics.warning();
+      Alert.alert('Unsupported platform', 'Local notifications are available on iOS and Android.');
+      return;
+    }
+    setTestingNotification(true);
+    haptics.light();
+    try {
+      const result = await sendTestNotification();
+      const permStatus = await getNotificationPermissionStatus();
+      setPermissionStatus(permStatus);
+      if (!result.sent) {
+        haptics.warning();
+        if (!result.canAskAgain) {
+          promptOpenNotificationSettings();
+        } else {
+          Alert.alert('Permission needed', 'Allow notifications to send a test reminder.');
+        }
+      } else {
+        haptics.success();
+      }
+    } finally {
+      setTestingNotification(false);
+    }
   };
 
   const handleToggleHaptics = async (enabled: boolean) => {
-    setHaptics(enabled);
-    await setSetting('haptics', enabled ? 'On' : 'Off');
+    setHapticsEnabled(enabled);
+    setHapticsEnabledCache(enabled);
+    if (enabled) {
+      haptics.toggle(true);
+    }
+    await setSetting(HAPTICS_SETTING_KEY, enabled ? 'On' : 'Off');
   };
 
   const handleSelectWeekStart = async (day: WeekStartDay) => {
+    haptics.selection();
     setWeekStart(day);
     setWeekStartModalOpen(false);
     await setSetting('weekStart', day);
   };
 
   const handleExportData = () => {
+    haptics.light();
     Alert.alert(
       'Export data',
       'Exporting your habits and check-in history will be available in a future update.',
@@ -225,6 +356,7 @@ export default function Settings() {
   };
 
   const handleBackupAndRestore = () => {
+    haptics.warning();
     Alert.alert(
       'Backup & restore',
       'Cloud backup and restore will be available in a future update. You can also reset your local data below.',
@@ -234,6 +366,7 @@ export default function Settings() {
           text: 'Reset local data',
           style: 'destructive',
           onPress: () => {
+            haptics.warning();
             Alert.alert(
               'Reset all data?',
               'This permanently removes all habits, logs, notes, and preferences.',
@@ -243,9 +376,12 @@ export default function Settings() {
                   text: 'Reset',
                   style: 'destructive',
                   onPress: async () => {
+                    await cancelAllHabitReminders();
                     await resetDatabase();
+                    setHapticsEnabledCache(true);
                     await syncAppIconWithMascot(DEFAULT_MASCOT_ID);
                     await loadSettings();
+                    haptics.success();
                     Alert.alert('Data cleared', 'All local habits and settings have been reset.');
                   },
                 },
@@ -257,21 +393,15 @@ export default function Settings() {
     );
   };
 
-  const handleNotificationsPress = () => {
-    Alert.alert(
-      'Notifications',
-      reminders
-        ? 'Daily reminders are currently enabled.'
-        : 'Daily reminders are currently turned off.',
-      [
-        { text: 'Close', style: 'cancel' },
-        {
-          text: reminders ? 'Turn Off' : 'Turn On',
-          onPress: () => void handleToggleReminders(!reminders),
-        },
-      ],
-    );
-  };
+  const remindersSupported = isNotificationsSupported();
+  const remindersSublabel =
+    permissionStatus === 'denied' && (reminders || habitReminderCount > 0)
+      ? 'Blocked in device settings'
+      : habitReminderCount > 0
+        ? `${habitReminderCount} habit ${habitReminderCount === 1 ? 'reminder' : 'reminders'} active`
+        : null;
+  const showTestNotificationRow =
+    remindersSupported && (reminders || habitReminderCount > 0 || permissionStatus === 'granted');
 
   return (
     <View style={styles.screen}>
@@ -368,7 +498,20 @@ export default function Settings() {
                 <View style={styles.iconSlot}>
                   <Ionicons name="notifications" size={20} color={palette.icon} />
                 </View>
-                <Text style={styles.rowLabel}>Daily reminders</Text>
+                <View style={styles.rowLabelStack}>
+                  <Text style={styles.rowLabel}>Daily reminders</Text>
+                  {remindersSublabel ? (
+                    <Text
+                      style={[
+                        styles.rowSublabel,
+                        permissionStatus === 'denied' && styles.rowSublabelWarning,
+                      ]}
+                      numberOfLines={1}
+                    >
+                      {remindersSublabel}
+                    </Text>
+                  ) : null}
+                </View>
               </View>
               <SettingsSwitch
                 value={reminders}
@@ -378,12 +521,68 @@ export default function Settings() {
               />
             </View>
 
+            {reminders ? (
+              <>
+                <View style={styles.divider} />
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel={`Daily reminder time, currently ${formatReminderTime(reminderTime)}`}
+                  onPress={() => {
+                    haptics.light();
+                    setReminderTimeModalOpen(true);
+                  }}
+                  style={({ pressed }) => [styles.row, pressed && styles.rowPressed]}
+                >
+                  <View style={styles.rowLeft}>
+                    <View style={styles.iconSlot}>
+                      <Ionicons name="time" size={19} color={palette.icon} />
+                    </View>
+                    <Text style={styles.rowLabel}>Reminder time</Text>
+                  </View>
+                  <View style={styles.rowRight}>
+                    <Text style={styles.rowValue}>{formatReminderTime(reminderTime)}</Text>
+                    <Feather name="chevron-right" size={18} color={palette.chevron} />
+                  </View>
+                </Pressable>
+              </>
+            ) : null}
+
+            {showTestNotificationRow ? (
+              <>
+                <View style={styles.divider} />
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel="Send test notification"
+                  disabled={testingNotification}
+                  onPress={() => void handleSendTestNotification()}
+                  style={({ pressed }) => [
+                    styles.row,
+                    pressed && styles.rowPressed,
+                    testingNotification && styles.pressed,
+                  ]}
+                >
+                  <View style={styles.rowLeft}>
+                    <View style={styles.iconSlot}>
+                      <Ionicons name="paper-plane" size={18} color={palette.icon} />
+                    </View>
+                    <Text style={styles.rowLabel}>
+                      {testingNotification ? 'Sending test…' : 'Send test notification'}
+                    </Text>
+                  </View>
+                  <Feather name="chevron-right" size={18} color={palette.chevron} />
+                </Pressable>
+              </>
+            ) : null}
+
             <View style={styles.divider} />
 
             <Pressable
               accessibilityRole="button"
               accessibilityLabel={`Start of week, currently ${weekStart}`}
-              onPress={() => setWeekStartModalOpen(true)}
+              onPress={() => {
+                haptics.light();
+                setWeekStartModalOpen(true);
+              }}
               style={({ pressed }) => [styles.row, pressed && styles.rowPressed]}
             >
               <View style={styles.rowLeft}>
@@ -403,12 +602,12 @@ export default function Settings() {
             <View style={styles.row}>
               <View style={styles.rowLeft}>
                 <View style={styles.iconSlot}>
-                  <MaterialCommunityIcons name="auto-fix" size={20} color={palette.icon} />
+                  <Ionicons name="sparkles" size={19} color={palette.icon} />
                 </View>
                 <Text style={styles.rowLabel}>Haptic feedback</Text>
               </View>
               <SettingsSwitch
-                value={haptics}
+                value={hapticsEnabled}
                 onValueChange={(next) => void handleToggleHaptics(next)}
                 accessibilityLabel="Toggle haptic feedback"
                 styles={styles}
@@ -466,18 +665,6 @@ export default function Settings() {
               <Text style={styles.rowLabel}>Backup & restore</Text>
               <Feather name="chevron-right" size={18} color={palette.chevron} />
             </Pressable>
-
-            <View style={styles.divider} />
-
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel="Notifications"
-              onPress={handleNotificationsPress}
-              style={({ pressed }) => [styles.row, pressed && styles.rowPressed]}
-            >
-              <Text style={styles.rowLabel}>Notifications</Text>
-              <Feather name="chevron-right" size={18} color={palette.chevron} />
-            </Pressable>
           </View>
         </View>
       </ScrollView>
@@ -487,6 +674,15 @@ export default function Settings() {
         currentName={userName}
         onSave={handleSaveName}
         onClose={() => setNameModalOpen(false)}
+      />
+
+      <ReminderTimeModal
+        visible={reminderTimeModalOpen}
+        title="Daily Reminder Time"
+        subtitle="We'll send one friendly check-in reminder at this time every day."
+        value={reminderTime}
+        onSave={handleSaveReminderTime}
+        onClose={() => setReminderTimeModalOpen(false)}
       />
 
       <MascotPickerModal
@@ -779,10 +975,22 @@ function createStyles(palette: AppThemePalette) {
       alignItems: 'center',
       justifyContent: 'center',
     },
+    rowLabelStack: {
+      flexShrink: 1,
+      gap: 2,
+    },
     rowLabel: {
       color: palette.textPrimary,
       fontSize: 16,
       fontFamily: fonts.regular,
+    },
+    rowSublabel: {
+      color: palette.textMuted,
+      fontSize: 12,
+      fontFamily: fonts.regular,
+    },
+    rowSublabelWarning: {
+      color: palette.destructive,
     },
     rowRight: {
       flexDirection: 'row',

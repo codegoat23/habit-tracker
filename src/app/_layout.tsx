@@ -1,9 +1,13 @@
-import { Stack } from 'expo-router';
+import * as Notifications from 'expo-notifications';
+import { router, Stack } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { useEffect, useState } from 'react';
 import { useFonts } from 'expo-font';
-import { Archivo_800ExtraBold } from '@expo-google-fonts/archivo';
-import { Geist_400Regular, Geist_500Medium, Geist_600SemiBold, Geist_700Bold } from '@expo-google-fonts/geist';
+import { Archivo_800ExtraBold } from '@expo-google-fonts/archivo/800ExtraBold';
+import { Geist_400Regular } from '@expo-google-fonts/geist/400Regular';
+import { Geist_500Medium } from '@expo-google-fonts/geist/500Medium';
+import { Geist_600SemiBold } from '@expo-google-fonts/geist/600SemiBold';
+import { Geist_700Bold } from '@expo-google-fonts/geist/700Bold';
 import { DEFAULT_MASCOT_ID } from '@/constants/mascots';
 import { getDatabase } from '@/db/database';
 import { getSetting, isOnboardingCompleted, onDatabaseMutation } from '@/db/habits';
@@ -12,7 +16,48 @@ import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { fonts } from '@/theme/fonts';
 import { ThemeProvider, useAppTheme } from '@/theme/theme-provider';
 import { syncAppIconWithMascot } from '@/utils/app-icon';
+import { initHapticsPreference } from '@/utils/haptics';
+import {
+  configureNotifications,
+  isNotificationsSupported,
+  scheduleNotificationSync,
+} from '@/utils/notifications';
 import { scheduleWidgetSync } from '@/widgets/widget-sync';
+
+function useNotificationObserver(canNavigate: boolean) {
+  useEffect(() => {
+    if (!canNavigate || !isNotificationsSupported()) return;
+
+    const redirect = (notification: Notifications.Notification) => {
+      const url = notification.request.content.data?.url;
+      if (typeof url === 'string' && url.startsWith('/')) {
+        if (url === '/(tabs)') {
+          router.navigate('/(tabs)');
+        } else {
+          router.push(url);
+        }
+        Notifications.clearLastNotificationResponse();
+      }
+    };
+
+    try {
+      const lastResponse = Notifications.getLastNotificationResponse();
+      if (lastResponse?.notification) {
+        redirect(lastResponse.notification);
+      }
+
+      const subscription = Notifications.addNotificationResponseReceivedListener((response) => {
+        redirect(response.notification);
+      });
+
+      return () => {
+        subscription.remove();
+      };
+    } catch {
+      return undefined;
+    }
+  }, [canNavigate]);
+}
 
 function RootNavigator() {
   const { isDark, palette, themeLoaded } = useAppTheme();
@@ -27,15 +72,25 @@ function RootNavigator() {
   const [onboardingCompleted, setOnboardingCompleted] = useState<boolean | null>(null);
   const [error, setError] = useState('');
 
+  useNotificationObserver(Boolean(ready && themeLoaded && onboardingCompleted && (fontsLoaded || fontError)));
+
+  useEffect(() => {
+    configureNotifications();
+  }, []);
+
   useEffect(() => {
     let active = true;
     getDatabase()
       .then(async () => {
-        const completed = await isOnboardingCompleted();
+        const [completed] = await Promise.all([
+          isOnboardingCompleted(),
+          initHapticsPreference(),
+        ]);
         if (!active) return;
         setOnboardingCompleted(completed);
         setReady(true);
         scheduleWidgetSync();
+        scheduleNotificationSync();
         if (completed) {
           void getSetting('mascot', DEFAULT_MASCOT_ID)
             .then((storedMascot) => syncAppIconWithMascot(storedMascot))
@@ -54,6 +109,8 @@ function RootNavigator() {
     if (!ready) return;
     const unsubscribeDb = onDatabaseMutation(() => {
       scheduleWidgetSync();
+      scheduleNotificationSync();
+      void initHapticsPreference();
       void isOnboardingCompleted()
         .then((completed) => {
           setOnboardingCompleted((prev) => (prev === completed ? prev : completed));
@@ -61,7 +118,10 @@ function RootNavigator() {
         .catch(() => {});
     });
     const sub = AppState.addEventListener('change', (state) => {
-      if (state === 'active') scheduleWidgetSync();
+      if (state === 'active') {
+        scheduleWidgetSync();
+        scheduleNotificationSync();
+      }
     });
     return () => {
       unsubscribeDb();

@@ -8,7 +8,7 @@ import {
   View,
   useWindowDimensions,
 } from 'react-native';
-import { Feather } from '@expo/vector-icons';
+import Feather from '@expo/vector-icons/Feather';
 import { Image } from 'expo-image';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { MASCOT_LIST, getMascot } from '@/constants/mascots';
@@ -16,6 +16,7 @@ import type { AppThemePalette } from '@/theme/colors';
 import { fonts } from '@/theme/fonts';
 import { useAppTheme } from '@/theme/theme-provider';
 import { supportsDynamicAppIcon } from '@/utils/app-icon';
+import { haptics } from '@/utils/haptics';
 import type { AppIconChange } from '@hzblj/expo-app-icons';
 
 type MascotPickerModalProps = {
@@ -124,7 +125,10 @@ export function MascotPickerModal({
                         accessibilityRole="button"
                         accessibilityLabel={`Select ${item.label} mascot`}
                         accessibilityState={{ selected }}
-                        onPress={() => void onSelect(item.id)}
+                        onPress={() => {
+                          haptics.selection();
+                          void onSelect(item.id);
+                        }}
                         style={({ pressed }) => [
                           styles.tile,
                           selected && styles.tileSelected,

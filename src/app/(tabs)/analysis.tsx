@@ -3,7 +3,8 @@ import type { AppThemePalette } from '@/theme/colors';
 import { fonts } from '@/theme/fonts';
 import { useAppTheme } from '@/theme/theme-provider';
 import { getDailyCompletionContribution } from '@/utils/habit-progress';
-import { Feather, MaterialCommunityIcons } from '@expo/vector-icons';
+import { haptics } from '@/utils/haptics';
+import Feather from '@expo/vector-icons/Feather';
 import { router, useFocusEffect } from 'expo-router';
 import React, { useCallback, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, Modal, Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
@@ -249,11 +250,16 @@ export default function Analysis() {
   const changePeriod = (next: Period) => {
     setPeriodMenuOpen(false);
     if (next === period) return;
+    haptics.selection();
     setPeriod(next);
     setSelectedOffset(0);
     setSelectedDay(null);
   };
-  const changeRange = (offset: number) => { setSelectedOffset(offset); setSelectedDay(null); };
+  const changeRange = (offset: number) => {
+    if (offset !== selectedOffset) haptics.selection();
+    setSelectedOffset(offset);
+    setSelectedDay(null);
+  };
 
   return (
     <View style={styles.root}>
@@ -301,7 +307,16 @@ export default function Analysis() {
                 {points.map((point) => <Circle key={point.key} cx={point.x} cy={point.y} r={5.5} fill={palette.chartPointBg} stroke={interpolationColor(point.score, chartStops)} strokeWidth={2.5} />)}
               </Svg>}
               {points.map((point) => (
-                <Pressable key={point.key} accessibilityRole="button" accessibilityLabel={`${formattedDate(point.date, { weekday: 'long', month: 'short', day: 'numeric' })}: ${point.count} check-ins`} onPress={() => setSelectedDay(selectedDay === point.key ? null : point.key)} style={[styles.pointHit, { left: point.x - 11, top: point.y - 11 }]}>
+                <Pressable
+                  key={point.key}
+                  accessibilityRole="button"
+                  accessibilityLabel={`${formattedDate(point.date, { weekday: 'long', month: 'short', day: 'numeric' })}: ${point.count} check-ins`}
+                  onPress={() => {
+                    haptics.selection();
+                    setSelectedDay(selectedDay === point.key ? null : point.key);
+                  }}
+                  style={[styles.pointHit, { left: point.x - 11, top: point.y - 11 }]}
+                >
                   <View style={[styles.pointOuter, { borderColor: interpolationColor(point.score, chartStops) }]}><View style={styles.pointInner} /></View>
                 </Pressable>
               ))}
@@ -319,7 +334,7 @@ export default function Analysis() {
           <>
             <View style={styles.statsGrid}>
               <View style={styles.statCard}>
-                <View style={styles.statHeading}><MaterialCommunityIcons name="chart-line" size={17} color={palette.icon} /><Text style={styles.statLabel} numberOfLines={1}>Average Rate</Text></View>
+                <View style={styles.statHeading}><Feather name="trending-up" size={17} color={palette.icon} /><Text style={styles.statLabel} numberOfLines={1}>Average Rate</Text></View>
                 <Text style={[styles.statValue, { color: palette.chartGreen }]} numberOfLines={1} adjustsFontSizeToFit>{stats.averageRate.toFixed(1)}</Text>
                 <Text style={styles.statFooter} numberOfLines={1}>Last period: <Text style={styles.statFooterValue}>{stats.lastAverageRate.toFixed(1)}</Text></Text>
               </View>
@@ -348,7 +363,15 @@ export default function Analysis() {
           </>
         )}
       </ScrollView>
-      <Pressable accessibilityRole="button" accessibilityLabel="Add habit" onPress={() => router.push('/habit/new')} style={[styles.addButton, { bottom: Math.max(insets.bottom, 12) + 76 }]}>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel="Add habit"
+        onPress={() => {
+          haptics.light();
+          router.push('/habit/new');
+        }}
+        style={[styles.addButton, { bottom: Math.max(insets.bottom, 12) + 76 }]}
+      >
         <Feather name="plus" size={27} color={palette.fabIcon} />
       </Pressable>
       <Modal visible={periodMenuOpen} transparent statusBarTranslucent animationType="fade" onRequestClose={() => setPeriodMenuOpen(false)}>

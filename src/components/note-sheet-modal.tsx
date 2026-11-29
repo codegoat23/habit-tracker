@@ -12,12 +12,13 @@ import {
   View,
   useWindowDimensions,
 } from 'react-native';
-import { Feather } from '@expo/vector-icons';
+import Feather from '@expo/vector-icons/Feather';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Note, deleteNote, saveNote } from '@/db/habits';
 import { ACCENT_COLORS, type AppThemePalette } from '@/theme/colors';
 import { fonts } from '@/theme/fonts';
 import { useAppTheme } from '@/theme/theme-provider';
+import { haptics } from '@/utils/haptics';
 
 const NOTE_SWATCHES = [
   '',
@@ -74,15 +75,18 @@ export function NoteSheetModal({ visible, note, onClose, onSaved }: NoteSheetMod
 
   const handleSave = async () => {
     if (!body.trim()) {
+      haptics.error();
       Alert.alert('Write a note', 'Add a motivation or short note before saving.');
       return;
     }
     setBusy(true);
     try {
       await saveNote({ title, body, color: accent }, note?.id);
+      haptics.success();
       await onSaved();
       onClose();
     } catch (cause) {
+      haptics.error();
       Alert.alert('Could not save note', String(cause));
     } finally {
       setBusy(false);
@@ -91,6 +95,7 @@ export function NoteSheetModal({ visible, note, onClose, onSaved }: NoteSheetMod
 
   const handleDelete = () => {
     if (!note) return;
+    haptics.warning();
     Alert.alert('Delete note?', 'This note will be removed from your home screen.', [
       { text: 'Cancel', style: 'cancel' },
       {
@@ -100,9 +105,11 @@ export function NoteSheetModal({ visible, note, onClose, onSaved }: NoteSheetMod
           setBusy(true);
           try {
             await deleteNote(note.id);
+            haptics.undo();
             await onSaved();
             onClose();
           } catch (cause) {
+            haptics.error();
             Alert.alert('Could not delete note', String(cause));
           } finally {
             setBusy(false);
@@ -202,7 +209,10 @@ export function NoteSheetModal({ visible, note, onClose, onSaved }: NoteSheetMod
                     accessibilityRole="button"
                     accessibilityLabel={swatch ? `Select ${swatch} note tint` : 'Select neutral note tint'}
                     accessibilityState={{ selected }}
-                    onPress={() => setAccent(swatch)}
+                    onPress={() => {
+                      haptics.selection();
+                      setAccent(swatch);
+                    }}
                     style={[
                       styles.swatch,
                       {

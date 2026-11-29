@@ -11,7 +11,7 @@ import {
   Text,
   View,
 } from 'react-native';
-import { Feather } from '@expo/vector-icons';
+import Feather from '@expo/vector-icons/Feather';
 import Animated, { FadeInLeft, FadeInRight } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
@@ -27,6 +27,7 @@ import type { AppThemePalette } from '@/theme/colors';
 import { fonts } from '@/theme/fonts';
 import { useAppTheme } from '@/theme/theme-provider';
 import { syncAppIconWithMascot } from '@/utils/app-icon';
+import { haptics } from '@/utils/haptics';
 import { syncAllWidgets } from '@/widgets/widget-sync';
 
 const TOTAL_STEPS = 5;
@@ -60,6 +61,7 @@ export default function OnboardingScreen() {
 
   const goBack = useCallback(() => {
     if (saving || step === 0) return;
+    haptics.selection();
     Keyboard.dismiss();
     setDirection('back');
     setStep((current) => Math.max(0, current - 1));
@@ -67,6 +69,7 @@ export default function OnboardingScreen() {
 
   const goNext = useCallback(() => {
     if (saving || step >= TOTAL_STEPS - 1) return;
+    haptics.selection();
     Keyboard.dismiss();
     setDirection('forward');
     setStep((current) => Math.min(TOTAL_STEPS - 1, current + 1));
@@ -93,9 +96,11 @@ export default function OnboardingScreen() {
         userName: cleanName,
         mascotId,
       });
+      haptics.success();
       void syncAppIconWithMascot(mascotId).catch(() => {});
       void syncAllWidgets().catch(() => {});
     } catch (cause) {
+      haptics.error();
       Alert.alert('Could not finish setup', String(cause));
       setSaving(false);
     }
@@ -208,7 +213,10 @@ export default function OnboardingScreen() {
           {step === 2 ? (
             <MascotStep
               selectedMascotId={mascotId}
-              onSelectMascot={setMascotId}
+              onSelectMascot={(nextId) => {
+                haptics.selection();
+                setMascotId(nextId);
+              }}
             />
           ) : null}
           {step === 3 ? (

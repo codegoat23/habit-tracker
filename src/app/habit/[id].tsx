@@ -1,4 +1,4 @@
-import { CheckIn, Habit, getHabit, listCheckIns } from '@/db/habits';
+import { CheckIn, Habit, getHabit, getSetting, listCheckIns } from '@/db/habits';
 import {
   getReadableAccent,
   getTintedCardStyle,
@@ -15,7 +15,10 @@ import {
   getPeriodProgress,
   startOfWeek,
 } from '@/utils/habit-progress';
-import { Feather, Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
+import { haptics } from '@/utils/haptics';
+import { formatHabitReminderSummary, type WeekStartDay } from '@/utils/notifications';
+import Feather from '@expo/vector-icons/Feather';
+import Ionicons from '@expo/vector-icons/Ionicons';
 import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, BackHandler, Pressable, SectionList, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
@@ -35,15 +38,15 @@ const timeFormatter = new Intl.DateTimeFormat(undefined, { hour: 'numeric', minu
 type FormattedCheckIn = CheckIn & { shortDate: string; longDate: string; timeLabel: string };
 type MonthlyLogSection = { key: string; title: string; data: FormattedCheckIn[] };
 
-function initialsIcon(title: string): keyof typeof MaterialCommunityIcons.glyphMap {
+function initialsIcon(title: string): keyof typeof Ionicons.glyphMap {
   const name = title.toLowerCase();
-  if (/journal|read|book|write/.test(name)) return 'book-open-page-variant';
-  if (/run|walk|exercise|workout|fitness/.test(name)) return 'run';
+  if (/journal|read|book|write/.test(name)) return 'book-outline';
+  if (/run|walk|exercise|workout|fitness/.test(name)) return 'walk-outline';
   if (/water|drink|hydr/.test(name)) return 'water-outline';
-  if (/meditat|breathe|mindful/.test(name)) return 'meditation';
-  if (/sleep|bed/.test(name)) return 'sleep';
+  if (/meditat|breathe|mindful/.test(name)) return 'leaf-outline';
+  if (/sleep|bed/.test(name)) return 'moon-outline';
   if (/study|learn|course/.test(name)) return 'school-outline';
-  return 'star-four-points-outline';
+  return 'sparkles-outline';
 }
 function formatDate(value: string, formatter: Intl.DateTimeFormat) {
   const parsed = new Date(`${value}T12:00:00`);
@@ -60,6 +63,7 @@ export default function HabitDetail() {
 
   const [habit, setHabit] = useState<Habit | null>(null);
   const [logs, setLogs] = useState<CheckIn[]>([]);
+  const [weekStart, setWeekStart] = useState<WeekStartDay>('Monday');
   const [monthOffset, setMonthOffset] = useState(0);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -88,6 +92,7 @@ export default function HabitDetail() {
   const finishSwipeDismiss = useCallback(() => {
     if (closingRef.current) return;
     closingRef.current = true;
+    haptics.light();
     navigateBack();
   }, [navigateBack]);
 
@@ -156,8 +161,13 @@ export default function HabitDetail() {
     if (loadedIdRef.current !== id) setLoading(true);
     setError('');
     try {
-      const [stored, checkIns] = await Promise.all([getHabit(id), listCheckIns(id)]);
+      const [stored, checkIns, storedWeekStart] = await Promise.all([
+        getHabit(id),
+        listCheckIns(id),
+        getSetting('weekStart', 'Monday'),
+      ]);
       if (isActive && !isActive()) return;
+      setWeekStart(storedWeekStart === 'Sunday' ? 'Sunday' : 'Monday');
       if (!stored && loadedIdRef.current === id) {
         closeDetail();
         return;
@@ -300,10 +310,41 @@ export default function HabitDetail() {
         ListHeaderComponent={
           <View style={styles.listHeader}>
             <View style={styles.header}>
-              <Pressable accessibilityRole="button" accessibilityLabel="Edit habit" onPress={() => router.push(`/habit/edit/${habit.id}`)} style={styles.headerButton}><Feather name="edit-2" size={19} color={palette.iconMuted} /></Pressable>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Edit habit"
+                onPress={() => {
+                  haptics.light();
+                  router.push(`/habit/edit/${habit.id}`);
+                }}
+                style={styles.headerButton}
+              >
+                <Feather name="edit-2" size={19} color={palette.iconMuted} />
+              </Pressable>
               <View style={styles.titleBlock}>
-                <View style={styles.titleLine}><MaterialCommunityIcons name={icon} size={25} color={readableAccent} /><Text numberOfLines={1} style={styles.title}>{habit.title}</Text></View>
-                <Text numberOfLines={1} style={styles.subtitle}>{frequencyLabel}</Text>
+                <View style={styles.titleLine}><Ionicons name={icon} size={23} color={readableAccent} /><Text numberOfLines={1} style={styles.title}>{habit.title}</Text></View>
+                <View style={styles.subtitleRow}>
+                  <Text numberOfLines={1} style={styles.subtitle}>{frequencyLabel}</Text>
+                  {habit.reminder_enabled ? (
+                    <Pressable
+                      accessibilityRole="button"
+                      accessibilityLabel={`Reminder ${formatHabitReminderSummary(habit, weekStart)}, tap to edit`}
+                      onPress={() => {
+                        haptics.light();
+                        router.push(`/habit/edit/${habit.id}`);
+                      }}
+                      style={styles.reminderBadge}
+                    >
+                      <Ionicons name="notifications" size={11} color={readableAccent} />
+                      <Text
+                        numberOfLines={1}
+                        style={[styles.reminderBadgeText, { color: readableAccent }]}
+                      >
+                        {formatHabitReminderSummary(habit, weekStart)}
+                      </Text>
+                    </Pressable>
+                  ) : null}
+                </View>
               </View>
               <Pressable accessibilityRole="button" accessibilityLabel="Close habit details" onPress={closeDetail} style={styles.headerButton}><Feather name="x" size={23} color={palette.iconMuted} /></Pressable>
             </View>
@@ -318,15 +359,34 @@ export default function HabitDetail() {
                 ))}</View>
               </View>
               <View style={styles.rangeRow}>
-                <Pressable accessibilityLabel="Previous heatmap range" onPress={() => setMonthOffset((offset) => offset - 1)} style={styles.rangeButton}><Feather name="chevron-left" size={19} color={palette.textPrimary} /></Pressable>
+                <Pressable
+                  accessibilityLabel="Previous heatmap range"
+                  onPress={() => {
+                    haptics.selection();
+                    setMonthOffset((offset) => offset - 1);
+                  }}
+                  style={styles.rangeButton}
+                >
+                  <Feather name="chevron-left" size={19} color={palette.textPrimary} />
+                </Pressable>
                 <Text style={styles.rangeText}>{heatmap.range}</Text>
-                <Pressable accessibilityLabel="Next heatmap range" onPress={() => setMonthOffset((offset) => Math.min(0, offset + 1))} disabled={monthOffset === 0} style={[styles.rangeButton, monthOffset === 0 && styles.disabled]}><Feather name="chevron-right" size={19} color={palette.textPrimary} /></Pressable>
+                <Pressable
+                  accessibilityLabel="Next heatmap range"
+                  onPress={() => {
+                    haptics.selection();
+                    setMonthOffset((offset) => Math.min(0, offset + 1));
+                  }}
+                  disabled={monthOffset === 0}
+                  style={[styles.rangeButton, monthOffset === 0 && styles.disabled]}
+                >
+                  <Feather name="chevron-right" size={19} color={palette.textPrimary} />
+                </Pressable>
               </View>
             </View>
 
             <View style={styles.metricsGrid}>
               {metricCard('streak', 'Streak', String(metrics.streak), <>Longest <Text style={styles.metricFootValue}>{metrics.longest} {metrics.streakUnitPlural}</Text></>, <Ionicons name="flame" size={17} color={palette.icon} />)}
-              {metricCard('total', 'Total Check-Ins', String(metrics.count), <>Started <Text style={styles.metricFootValue}>{started}</Text></>, <MaterialCommunityIcons name="format-list-checks" size={17} color={palette.icon} />)}
+              {metricCard('total', 'Total Check-Ins', String(metrics.count), <>Started <Text style={styles.metricFootValue}>{started}</Text></>, <Feather name="check-square" size={16} color={palette.icon} />)}
               {metricCard('time', 'Avg. Log Time', metrics.avgTime, metrics.avgDate, <Feather name="clock" size={16} color={palette.icon} />, 40)}
               {metricCard('progress', 'Goal Progress', `${metrics.progress}%`, metrics.progressLabel, <Feather name="target" size={17} color={palette.icon} />)}
             </View>
@@ -388,10 +448,27 @@ function createStyles(palette: AppThemePalette) {
       alignItems: 'center',
       justifyContent: 'center',
     },
-    titleBlock: { flex: 1, alignItems: 'center', gap: 2 },
+    titleBlock: { flex: 1, alignItems: 'center', gap: 3 },
     titleLine: { maxWidth: '100%', flexDirection: 'row', alignItems: 'center', gap: 8 },
     title: { color: palette.textPrimary, fontSize: 19, fontFamily: fonts.medium, flexShrink: 1 },
+    subtitleRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', flexWrap: 'wrap', gap: 6 },
     subtitle: { color: palette.textMuted, fontSize: 12, fontFamily: fonts.regular },
+    reminderBadge: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 4,
+      paddingHorizontal: 7,
+      paddingVertical: 2,
+      borderRadius: 999,
+      backgroundColor: palette.pillBg,
+      borderWidth: StyleSheet.hairlineWidth,
+      borderColor: palette.borderCard,
+    },
+    reminderBadgeText: {
+      fontSize: 11,
+      fontFamily: fonts.semibold,
+      fontVariant: ['tabular-nums'],
+    },
     heatCard: { padding: 16, paddingTop: 18, paddingBottom: 13, borderRadius: 26, borderWidth: 0.5, backgroundColor: palette.cardSubtle, overflow: 'hidden', gap: 14 },
     heatGrid: { flexDirection: 'row', gap: 10 },
     weekdayColumn: { justifyContent: 'space-between', paddingVertical: 1, width: 14 },
