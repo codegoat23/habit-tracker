@@ -74,7 +74,6 @@ const DailyBriefingWidget = (
                 resizable(),
                 aspectRatio({ contentMode: 'fit' }),
                 frame({ width: 26, height: 26 }),
-                clipShape('circle'),
               ]}
             />
           ) : (
@@ -204,7 +203,6 @@ const DailyBriefingWidget = (
                   resizable(),
                   aspectRatio({ contentMode: 'fit' }),
                   frame({ width: 22, height: 22 }),
-                  clipShape('circle'),
                 ]}
               />
             ) : (
@@ -404,7 +402,6 @@ const DailyBriefingWidget = (
                 resizable(),
                 aspectRatio({ contentMode: 'fit' }),
                 frame({ width: 26, height: 26 }),
-                clipShape('circle'),
               ]}
             />
           ) : (

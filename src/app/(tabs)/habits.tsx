@@ -1,5 +1,5 @@
 import { HabitCardGrid } from '@/components/habit-card';
-import { CheckIn, Habit, listCheckIns, listHabits, todayKey } from '@/db/habits';
+import { CheckIn, Habit, listCheckIns, listHabits, onDatabaseMutation, todayKey } from '@/db/habits';
 import type { AppThemePalette } from '@/theme/colors';
 import { fonts } from '@/theme/fonts';
 import { useAppTheme } from '@/theme/theme-provider';
@@ -47,6 +47,14 @@ export default function Habits() {
   }, []);
 
   useFocusEffect(useCallback(() => { syncToday(); void load(); }, [load, syncToday]));
+
+  useEffect(() => {
+    return onDatabaseMutation((source) => {
+      if (source === 'sync' || source === 'reset') {
+        void load();
+      }
+    });
+  }, [load]);
 
   return (
     <View style={styles.screen}>

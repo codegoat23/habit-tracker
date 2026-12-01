@@ -1,19 +1,5 @@
-import React, { useCallback, useMemo, useState } from 'react';
-import {
-  Alert,
-  Linking,
-  Modal,
-  Pressable,
-  ScrollView,
-  StyleSheet,
-  Text,
-  View,
-} from 'react-native';
-import Feather from '@expo/vector-icons/Feather';
-import Ionicons from '@expo/vector-icons/Ionicons';
-import { Image } from 'expo-image';
-import { useFocusEffect } from 'expo-router';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useAuth } from '@/auth/auth-provider';
+import { AuthModal } from '@/components/auth-modal';
 import { MascotPickerModal } from '@/components/mascot-picker-modal';
 import { ReminderTimeModal } from '@/components/reminder-time-modal';
 import { UserNameModal } from '@/components/user-name-modal';
@@ -28,6 +14,7 @@ import {
   getSetting,
   listHabits,
   normalizeReminderTime,
+  onDatabaseMutation,
   resetDatabase,
   setSetting,
 } from '@/db/habits';
@@ -54,7 +41,25 @@ import {
   syncScheduledNotifications,
   type NotificationPermissionState,
 } from '@/utils/notifications';
+import { syncAllWidgets } from '@/widgets/widget-sync';
+import Feather from '@expo/vector-icons/Feather';
+import Ionicons from '@expo/vector-icons/Ionicons';
 import type { AppIconChange } from '@hzblj/expo-app-icons';
+import { Image } from 'expo-image';
+import { useFocusEffect } from 'expo-router';
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import {
+  ActivityIndicator,
+  Alert,
+  Linking,
+  Modal,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  View,
+} from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 type WeekStartDay = 'Monday' | 'Sunday';
 type SettingsStyles = ReturnType<typeof createStyles>;
@@ -167,6 +172,12 @@ export default function Settings() {
   const insets = useSafeAreaInsets();
   const { mode: appearance, setAppearanceMode, palette } = useAppTheme();
   const styles = useMemo(() => createStyles(palette), [palette]);
+  const {
+    isConfigured: supabaseConfigured,
+    user,
+    authLoading,
+    signOut,
+  } = useAuth();
 
   const [userName, setUserName] = useState(DEFAULT_USER_NAME);
   const [mascotId, setMascotId] = useState(DEFAULT_MASCOT_ID);
@@ -178,6 +189,7 @@ export default function Settings() {
   const [weekStart, setWeekStart] = useState<WeekStartDay>('Monday');
   const [hapticsEnabled, setHapticsEnabled] = useState(true);
 
+  const [authModalOpen, setAuthModalOpen] = useState(false);
   const [nameModalOpen, setNameModalOpen] = useState(false);
   const [mascotModalOpen, setMascotModalOpen] = useState(false);
   const [iconChangeStatus, setIconChangeStatus] = useState<AppIconChange | null>(null);
@@ -228,6 +240,14 @@ export default function Settings() {
     }, [loadSettings]),
   );
 
+  useEffect(() => {
+    return onDatabaseMutation((source) => {
+      if (source === 'sync' || source === 'reset') {
+        void loadSettings();
+      }
+    });
+  }, [loadSettings]);
+
   const activeMascot = getMascot(mascotId);
 
   const promptOpenNotificationSettings = () => {
@@ -254,6 +274,7 @@ export default function Settings() {
   const handleSelectMascot = async (nextMascotId: string) => {
     setMascotId(nextMascotId);
     await setSetting('mascot', nextMascotId);
+    void syncAllWidgets().catch(() => {});
     const status = await syncAppIconWithMascot(nextMascotId);
     setIconChangeStatus(status);
   };
@@ -347,6 +368,48 @@ export default function Settings() {
     await setSetting('weekStart', day);
   };
 
+  const handleSignOut = () => {
+    haptics.light();
+    Alert.alert(
+      'Sign out',
+      'Your local SQLite data can remain on this device for offline use, or be cleared if you are switching accounts.',
+      [
+        { text: 'Cancel', style: 'cancel' },
+        {
+          text: 'Sign out (keep local data)',
+          onPress: () => {
+            void signOut({ clearLocalData: false }).then(() => {
+              haptics.success();
+            });
+          },
+        },
+        {
+          text: 'Sign out & clear local data',
+          style: 'destructive',
+          onPress: () => {
+            haptics.warning();
+            Alert.alert(
+              'Clear local data on sign out?',
+              'This removes habits, check-ins, notes, and preferences from this device. Your synced cloud backup remains safe.',
+              [
+                { text: 'Cancel', style: 'cancel' },
+                {
+                  text: 'Sign out & clear',
+                  style: 'destructive',
+                  onPress: async () => {
+                    await signOut({ clearLocalData: true });
+                    await loadSettings();
+                    haptics.success();
+                  },
+                },
+              ],
+            );
+          },
+        },
+      ],
+    );
+  };
+
   const handleExportData = () => {
     haptics.light();
     Alert.alert(
@@ -355,38 +418,30 @@ export default function Settings() {
     );
   };
 
-  const handleBackupAndRestore = () => {
+  const handleResetLocalData = () => {
     haptics.warning();
     Alert.alert(
-      'Backup & restore',
-      'Cloud backup and restore will be available in a future update. You can also reset your local data below.',
+      'Reset local data?',
+      user
+        ? 'This signs you out and removes all habits, logs, notes, and preferences on this device. Your cloud backup will not be deleted.'
+        : 'This permanently removes all local habits, logs, notes, and preferences.',
       [
         { text: 'Cancel', style: 'cancel' },
         {
-          text: 'Reset local data',
+          text: 'Reset',
           style: 'destructive',
-          onPress: () => {
-            haptics.warning();
-            Alert.alert(
-              'Reset all data?',
-              'This permanently removes all habits, logs, notes, and preferences.',
-              [
-                { text: 'Cancel', style: 'cancel' },
-                {
-                  text: 'Reset',
-                  style: 'destructive',
-                  onPress: async () => {
-                    await cancelAllHabitReminders();
-                    await resetDatabase();
-                    setHapticsEnabledCache(true);
-                    await syncAppIconWithMascot(DEFAULT_MASCOT_ID);
-                    await loadSettings();
-                    haptics.success();
-                    Alert.alert('Data cleared', 'All local habits and settings have been reset.');
-                  },
-                },
-              ],
-            );
+          onPress: async () => {
+            if (user) {
+              await signOut({ clearLocalData: true });
+            } else {
+              await cancelAllHabitReminders();
+              await resetDatabase();
+              setHapticsEnabledCache(true);
+              await syncAppIconWithMascot(DEFAULT_MASCOT_ID);
+            }
+            await loadSettings();
+            haptics.success();
+            Alert.alert('Data cleared', 'All local habits and settings have been reset.');
           },
         },
       ],
@@ -642,6 +697,92 @@ export default function Settings() {
         </View>
 
         <View style={styles.section}>
+          <Text style={styles.sectionTitle}>Account & Cloud Sync</Text>
+          {!supabaseConfigured ? (
+            <View style={styles.groupCard}>
+              <View style={styles.row}>
+                <View style={styles.rowLeft}>
+                  <View style={styles.iconSlot}>
+                    <Ionicons name="cloud-offline" size={19} color={palette.icon} />
+                  </View>
+                  <View style={styles.rowLabelStack}>
+                    <Text style={styles.rowLabel}>Offline-only mode</Text>
+                    <Text style={styles.rowSublabel}>
+                      Add your Supabase keys in .env.local to enable cloud sync.
+                    </Text>
+                  </View>
+                </View>
+              </View>
+            </View>
+          ) : authLoading ? (
+            <View style={styles.groupCard}>
+              <View style={styles.row}>
+                <View style={styles.rowLeft}>
+                  <View style={styles.iconSlot}>
+                    <ActivityIndicator size="small" color={palette.textMuted} />
+                  </View>
+                  <Text style={styles.rowLabel}>Checking account session…</Text>
+                </View>
+              </View>
+            </View>
+          ) : user ? (
+            <View style={styles.groupCard}>
+              <View style={styles.row}>
+                <View style={styles.rowLeft}>
+                  <View style={styles.iconSlot}>
+                    <Ionicons name="cloud-done" size={20} color={palette.icon} />
+                  </View>
+                  <Text style={styles.rowLabel} numberOfLines={1}>
+                    {user.email ?? 'Signed in'}
+                  </Text>
+                </View>
+              </View>
+
+              <View style={styles.divider} />
+
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Sign out"
+                onPress={handleSignOut}
+                style={({ pressed }) => [styles.row, pressed && styles.rowPressed]}
+              >
+                <View style={styles.rowLeft}>
+                  <View style={styles.iconSlot}>
+                    <Ionicons name="log-out" size={19} color={palette.destructive} />
+                  </View>
+                  <Text style={[styles.rowLabel, styles.destructiveLabel]}>Sign out</Text>
+                </View>
+                <Feather name="chevron-right" size={18} color={palette.chevron} />
+              </Pressable>
+            </View>
+          ) : (
+            <View style={styles.groupCard}>
+              <View style={styles.row}>
+                <View style={styles.rowLeft}>
+                  <View style={styles.iconSlot}>
+                    <Ionicons name="sync" size={19} color={palette.icon} />
+                  </View>
+                  <Text style={styles.rowLabel}>Back up & sync across devices</Text>
+                </View>
+              </View>
+              <View style={styles.syncButtonWrap}>
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel="Sign in or create account"
+                  onPress={() => {
+                    haptics.light();
+                    setAuthModalOpen(true);
+                  }}
+                  style={({ pressed }) => [styles.syncPrimaryButton, pressed && styles.pressed]}
+                >
+                  <Text style={styles.syncPrimaryButtonText}>Sign in or create account</Text>
+                </Pressable>
+              </View>
+            </View>
+          )}
+        </View>
+
+        <View style={styles.section}>
           <Text style={styles.sectionTitle}>Data & Storage</Text>
           <View style={styles.groupCard}>
             <Pressable
@@ -658,16 +799,22 @@ export default function Settings() {
 
             <Pressable
               accessibilityRole="button"
-              accessibilityLabel="Backup and restore"
-              onPress={handleBackupAndRestore}
+              accessibilityLabel="Reset local data"
+              onPress={handleResetLocalData}
               style={({ pressed }) => [styles.row, pressed && styles.rowPressed]}
             >
-              <Text style={styles.rowLabel}>Backup & restore</Text>
+              <Text style={[styles.rowLabel, styles.destructiveLabel]}>Reset local data</Text>
               <Feather name="chevron-right" size={18} color={palette.chevron} />
             </Pressable>
           </View>
         </View>
       </ScrollView>
+
+      <AuthModal
+        visible={authModalOpen}
+        initialMode="signin"
+        onClose={() => setAuthModalOpen(false)}
+      />
 
       <UserNameModal
         visible={nameModalOpen}
@@ -1122,6 +1269,27 @@ function createStyles(palette: AppThemePalette) {
       height: 9,
       borderRadius: 4.5,
       backgroundColor: palette.selectionBorder,
+    },
+    syncButtonWrap: {
+      paddingHorizontal: 16,
+      paddingBottom: 16,
+      paddingTop: 2,
+    },
+    syncPrimaryButton: {
+      height: 44,
+      borderRadius: 999,
+      backgroundColor: palette.primaryButtonBg,
+      alignItems: 'center',
+      justifyContent: 'center',
+      paddingHorizontal: 18,
+    },
+    syncPrimaryButtonText: {
+      color: palette.primaryButtonText,
+      fontSize: 14.5,
+      fontFamily: fonts.bold,
+    },
+    destructiveLabel: {
+      color: palette.destructive,
     },
   });
 }

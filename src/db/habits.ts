@@ -10,6 +10,16 @@ import { getDatabase } from './database';
 
 export type TargetPeriod = 'day' | 'week' | 'month';
 export type ReminderWeekday = 1 | 2 | 3 | 4 | 5 | 6 | 7;
+export type DatabaseMutationSource = 'local' | 'sync' | 'reset';
+
+export const SYNCED_SETTING_KEYS = ['userName', 'mascot', 'weekStart', 'appearance'] as const;
+export type SyncedSettingKey = (typeof SYNCED_SETTING_KEYS)[number];
+
+const SYNCED_SETTING_KEY_SET = new Set<string>(SYNCED_SETTING_KEYS);
+
+export function isSyncedSettingKey(key: string): key is SyncedSettingKey {
+  return SYNCED_SETTING_KEY_SET.has(key);
+}
 
 export const DEFAULT_REMINDER_TIME = '20:00';
 export const DEFAULT_MULTI_DAILY_REMINDER_TIME = '09:00';
@@ -77,6 +87,9 @@ export type Habit = {
   description: string;
   color: string;
   created_at: string;
+  updated_at: string;
+  deleted_at?: string | null;
+  dirty?: number;
   archived: number;
   target_per_week: number;
   target_count: number;
@@ -87,22 +100,40 @@ export type Habit = {
   reminder_weekdays: string;
 };
 
-export type CheckIn = { id: string; habit_id: string; completed_at: string; date: string };
-export type Note = { id: string; title: string; body: string; color: string; created_at: string; updated_at: string };
+export type CheckIn = {
+  id: string;
+  habit_id: string;
+  completed_at: string;
+  date: string;
+  updated_at: string;
+  deleted_at?: string | null;
+  dirty?: number;
+};
 
-const mutationListeners = new Set<() => void>();
+export type Note = {
+  id: string;
+  title: string;
+  body: string;
+  color: string;
+  created_at: string;
+  updated_at: string;
+  deleted_at?: string | null;
+  dirty?: number;
+};
 
-export function onDatabaseMutation(listener: () => void) {
+const mutationListeners = new Set<(source: DatabaseMutationSource) => void>();
+
+export function onDatabaseMutation(listener: (source: DatabaseMutationSource) => void) {
   mutationListeners.add(listener);
   return () => {
     mutationListeners.delete(listener);
   };
 }
 
-function notifyDatabaseChanged() {
+export function notifyDatabaseChanged(source: DatabaseMutationSource = 'local') {
   for (const listener of mutationListeners) {
     try {
-      listener();
+      listener(source);
     } catch {
       // Ignore listener errors so DB mutations always complete cleanly.
     }
@@ -122,12 +153,14 @@ function normalizePeriod(period?: string): TargetPeriod {
 
 export async function listHabits(includeArchived = false) {
   const db = await getDatabase();
-  return db.getAllAsync<Habit>(`SELECT * FROM habits ${includeArchived ? '' : 'WHERE archived=0'} ORDER BY created_at DESC`);
+  return db.getAllAsync<Habit>(
+    `SELECT * FROM habits WHERE deleted_at IS NULL ${includeArchived ? '' : 'AND archived=0'} ORDER BY created_at DESC`,
+  );
 }
 
 export async function getHabit(habitId: string) {
   const db = await getDatabase();
-  return db.getFirstAsync<Habit>('SELECT * FROM habits WHERE id=?', habitId);
+  return db.getFirstAsync<Habit>('SELECT * FROM habits WHERE id=? AND deleted_at IS NULL', habitId);
 }
 
 export async function saveHabit(
@@ -143,6 +176,7 @@ export async function saveHabit(
   habitId?: string,
 ) {
   const db = await getDatabase();
+  const now = new Date().toISOString();
   const period = normalizePeriod(input.target_period);
   const rawCount = input.target_count ?? input.target_per_week ?? 3;
   const targetCount = Math.min(getMaxTargetCount(period), Math.max(1, Math.round(rawCount)));
@@ -167,7 +201,7 @@ export async function saveHabit(
 
   if (habitId) {
     await db.runAsync(
-      'UPDATE habits SET title=?,description=?,color=?,target_per_week=?,target_count=?,target_period=?,reminder_enabled=?,reminder_time=?,reminder_interval_hours=?,reminder_weekdays=? WHERE id=?',
+      'UPDATE habits SET title=?,description=?,color=?,target_per_week=?,target_count=?,target_period=?,reminder_enabled=?,reminder_time=?,reminder_interval_hours=?,reminder_weekdays=?,updated_at=?,dirty=1 WHERE id=? AND deleted_at IS NULL',
       input.title.trim(),
       input.description.trim(),
       input.color,
@@ -178,16 +212,18 @@ export async function saveHabit(
       reminderTime,
       reminderIntervalHours,
       reminderWeekdays,
+      now,
       habitId,
     );
   } else {
     await db.runAsync(
-      'INSERT INTO habits(id,title,description,color,created_at,target_per_week,target_count,target_period,reminder_enabled,reminder_time,reminder_interval_hours,reminder_weekdays) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)',
+      'INSERT INTO habits(id,title,description,color,created_at,updated_at,deleted_at,dirty,target_per_week,target_count,target_period,reminder_enabled,reminder_time,reminder_interval_hours,reminder_weekdays) VALUES(?,?,?,?,?,?,NULL,1,?,?,?,?,?,?,?)',
       id(),
       input.title.trim(),
       input.description.trim(),
       input.color,
-      new Date().toISOString(),
+      now,
+      now,
       legacyWeekly,
       targetCount,
       period,
@@ -197,32 +233,55 @@ export async function saveHabit(
       reminderWeekdays,
     );
   }
-  notifyDatabaseChanged();
+  notifyDatabaseChanged('local');
 }
 
 export async function deleteHabit(habitId: string) {
   const db = await getDatabase();
-  await db.runAsync('DELETE FROM habits WHERE id=?', habitId);
-  notifyDatabaseChanged();
+  const now = new Date().toISOString();
+  await db.withTransactionAsync(async () => {
+    await db.runAsync(
+      'UPDATE habits SET deleted_at=?,updated_at=?,dirty=1 WHERE id=? AND deleted_at IS NULL',
+      now,
+      now,
+      habitId,
+    );
+    await db.runAsync(
+      'UPDATE check_ins SET deleted_at=?,updated_at=?,dirty=1 WHERE habit_id=? AND deleted_at IS NULL',
+      now,
+      now,
+      habitId,
+    );
+  });
+  notifyDatabaseChanged('local');
 }
 
 export async function archiveHabit(habitId: string, archived: boolean) {
   const db = await getDatabase();
-  await db.runAsync('UPDATE habits SET archived=? WHERE id=?', archived ? 1 : 0, habitId);
-  notifyDatabaseChanged();
+  const now = new Date().toISOString();
+  await db.runAsync(
+    'UPDATE habits SET archived=?,updated_at=?,dirty=1 WHERE id=? AND deleted_at IS NULL',
+    archived ? 1 : 0,
+    now,
+    habitId,
+  );
+  notifyDatabaseChanged('local');
 }
 
 export async function listCheckIns(habitId?: string) {
   const db = await getDatabase();
   return habitId
-    ? db.getAllAsync<CheckIn>('SELECT * FROM check_ins WHERE habit_id=? ORDER BY completed_at DESC', habitId)
-    : db.getAllAsync<CheckIn>('SELECT * FROM check_ins ORDER BY completed_at DESC');
+    ? db.getAllAsync<CheckIn>(
+        'SELECT * FROM check_ins WHERE habit_id=? AND deleted_at IS NULL ORDER BY completed_at DESC',
+        habitId,
+      )
+    : db.getAllAsync<CheckIn>('SELECT * FROM check_ins WHERE deleted_at IS NULL ORDER BY completed_at DESC');
 }
 
 export async function listCheckInsBetween(startDate: string, endDate: string) {
   const db = await getDatabase();
   return db.getAllAsync<CheckIn>(
-    'SELECT * FROM check_ins WHERE date >= ? AND date <= ? ORDER BY date ASC, completed_at ASC',
+    'SELECT * FROM check_ins WHERE deleted_at IS NULL AND date >= ? AND date <= ? ORDER BY date ASC, completed_at ASC',
     startDate,
     endDate,
   );
@@ -230,8 +289,16 @@ export async function listCheckInsBetween(startDate: string, endDate: string) {
 
 export async function createCheckIn(habitId: string, date = todayKey(), completedAt = new Date().toISOString()) {
   const db = await getDatabase();
-  await db.runAsync('INSERT INTO check_ins(id,habit_id,completed_at,date) VALUES(?,?,?,?)', id(), habitId, completedAt, date);
-  notifyDatabaseChanged();
+  const now = new Date().toISOString();
+  await db.runAsync(
+    'INSERT INTO check_ins(id,habit_id,completed_at,date,updated_at,deleted_at,dirty) VALUES(?,?,?,?,?,NULL,1)',
+    id(),
+    habitId,
+    completedAt,
+    date,
+    now,
+  );
+  notifyDatabaseChanged('local');
 }
 
 export async function createCheckInIfAllowed(
@@ -240,16 +307,24 @@ export async function createCheckInIfAllowed(
   completedAt = new Date().toISOString(),
 ): Promise<boolean> {
   const db = await getDatabase();
+  const now = new Date().toISOString();
   const { count: baseTarget, period } = getHabitTarget(habit);
 
   if (period === 'day') {
-    await db.runAsync('INSERT INTO check_ins(id,habit_id,completed_at,date) VALUES(?,?,?,?)', id(), habit.id, completedAt, date);
-    notifyDatabaseChanged();
+    await db.runAsync(
+      'INSERT INTO check_ins(id,habit_id,completed_at,date,updated_at,deleted_at,dirty) VALUES(?,?,?,?,?,NULL,1)',
+      id(),
+      habit.id,
+      completedAt,
+      date,
+      now,
+    );
+    notifyDatabaseChanged('local');
     return true;
   }
 
   const existingToday = await db.getFirstAsync<{ id: string }>(
-    'SELECT id FROM check_ins WHERE habit_id=? AND date=? LIMIT 1',
+    'SELECT id FROM check_ins WHERE habit_id=? AND date=? AND deleted_at IS NULL LIMIT 1',
     habit.id,
     date,
   );
@@ -264,7 +339,7 @@ export async function createCheckInIfAllowed(
     const weekEndDate = new Date(weekStartDate);
     weekEndDate.setDate(weekEndDate.getDate() + 6);
     const row = await db.getFirstAsync<{ days: number }>(
-      'SELECT COUNT(DISTINCT date) AS days FROM check_ins WHERE habit_id=? AND date>=? AND date<=?',
+      'SELECT COUNT(DISTINCT date) AS days FROM check_ins WHERE habit_id=? AND date>=? AND date<=? AND deleted_at IS NULL',
       habit.id,
       dateKey(weekStartDate),
       dateKey(weekEndDate),
@@ -273,52 +348,85 @@ export async function createCheckInIfAllowed(
   } else {
     const monthPrefix = `${monthKeyFromDate(refDate)}%`;
     const row = await db.getFirstAsync<{ days: number }>(
-      'SELECT COUNT(DISTINCT date) AS days FROM check_ins WHERE habit_id=? AND date LIKE ?',
+      'SELECT COUNT(DISTINCT date) AS days FROM check_ins WHERE habit_id=? AND date LIKE ? AND deleted_at IS NULL',
       habit.id,
       monthPrefix,
     );
     if ((row?.days ?? 0) >= effectiveTarget) return false;
   }
 
-  await db.runAsync('INSERT INTO check_ins(id,habit_id,completed_at,date) VALUES(?,?,?,?)', id(), habit.id, completedAt, date);
-  notifyDatabaseChanged();
+  await db.runAsync(
+    'INSERT INTO check_ins(id,habit_id,completed_at,date,updated_at,deleted_at,dirty) VALUES(?,?,?,?,?,NULL,1)',
+    id(),
+    habit.id,
+    completedAt,
+    date,
+    now,
+  );
+  notifyDatabaseChanged('local');
   return true;
 }
 
 export async function updateCheckIn(checkInId: string, date: string, completedAt: string) {
   const db = await getDatabase();
-  await db.runAsync('UPDATE check_ins SET date=?,completed_at=? WHERE id=?', date, completedAt, checkInId);
-  notifyDatabaseChanged();
+  const now = new Date().toISOString();
+  await db.runAsync(
+    'UPDATE check_ins SET date=?,completed_at=?,updated_at=?,dirty=1 WHERE id=? AND deleted_at IS NULL',
+    date,
+    completedAt,
+    now,
+    checkInId,
+  );
+  notifyDatabaseChanged('local');
 }
 
 export async function deleteCheckIn(checkInId: string) {
   const db = await getDatabase();
-  await db.runAsync('DELETE FROM check_ins WHERE id=?', checkInId);
-  notifyDatabaseChanged();
+  const now = new Date().toISOString();
+  await db.runAsync(
+    'UPDATE check_ins SET deleted_at=?,updated_at=?,dirty=1 WHERE id=? AND deleted_at IS NULL',
+    now,
+    now,
+    checkInId,
+  );
+  notifyDatabaseChanged('local');
 }
 
 export async function deleteLatestCheckInForDate(habitId: string, date = todayKey()) {
   const db = await getDatabase();
   const latest = await db.getFirstAsync<{ id: string }>(
-    'SELECT id FROM check_ins WHERE habit_id=? AND date=? ORDER BY completed_at DESC LIMIT 1',
+    'SELECT id FROM check_ins WHERE habit_id=? AND date=? AND deleted_at IS NULL ORDER BY completed_at DESC LIMIT 1',
     habitId,
     date,
   );
   if (latest) {
-    await db.runAsync('DELETE FROM check_ins WHERE id=?', latest.id);
-    notifyDatabaseChanged();
+    const now = new Date().toISOString();
+    await db.runAsync(
+      'UPDATE check_ins SET deleted_at=?,updated_at=?,dirty=1 WHERE id=? AND deleted_at IS NULL',
+      now,
+      now,
+      latest.id,
+    );
+    notifyDatabaseChanged('local');
   }
 }
 
 export async function deleteCheckInsForDate(habitId: string, date = todayKey()) {
   const db = await getDatabase();
-  await db.runAsync('DELETE FROM check_ins WHERE habit_id=? AND date=?', habitId, date);
-  notifyDatabaseChanged();
+  const now = new Date().toISOString();
+  await db.runAsync(
+    'UPDATE check_ins SET deleted_at=?,updated_at=?,dirty=1 WHERE habit_id=? AND date=? AND deleted_at IS NULL',
+    now,
+    now,
+    habitId,
+    date,
+  );
+  notifyDatabaseChanged('local');
 }
 
 export async function listNotes() {
   const db = await getDatabase();
-  return db.getAllAsync<Note>('SELECT * FROM notes ORDER BY updated_at DESC');
+  return db.getAllAsync<Note>('SELECT * FROM notes WHERE deleted_at IS NULL ORDER BY updated_at DESC');
 }
 
 export async function saveNote(input: { title?: string; body: string; color?: string }, noteId?: string) {
@@ -328,10 +436,17 @@ export async function saveNote(input: { title?: string; body: string; color?: st
   const body = input.body.trim();
   const color = (input.color ?? '').trim();
   if (noteId) {
-    await db.runAsync('UPDATE notes SET title=?,body=?,color=?,updated_at=? WHERE id=?', title, body, color, now, noteId);
+    await db.runAsync(
+      'UPDATE notes SET title=?,body=?,color=?,updated_at=?,dirty=1 WHERE id=? AND deleted_at IS NULL',
+      title,
+      body,
+      color,
+      now,
+      noteId,
+    );
   } else {
     await db.runAsync(
-      'INSERT INTO notes(id,title,body,color,created_at,updated_at) VALUES(?,?,?,?,?,?)',
+      'INSERT INTO notes(id,title,body,color,created_at,updated_at,deleted_at,dirty) VALUES(?,?,?,?,?,?,NULL,1)',
       id(),
       title,
       body,
@@ -340,13 +455,19 @@ export async function saveNote(input: { title?: string; body: string; color?: st
       now,
     );
   }
-  notifyDatabaseChanged();
+  notifyDatabaseChanged('local');
 }
 
 export async function deleteNote(noteId: string) {
   const db = await getDatabase();
-  await db.runAsync('DELETE FROM notes WHERE id=?', noteId);
-  notifyDatabaseChanged();
+  const now = new Date().toISOString();
+  await db.runAsync(
+    'UPDATE notes SET deleted_at=?,updated_at=?,dirty=1 WHERE id=? AND deleted_at IS NULL',
+    now,
+    now,
+    noteId,
+  );
+  notifyDatabaseChanged('local');
 }
 
 export async function getSetting(key: string, fallback: string) {
@@ -357,12 +478,16 @@ export async function getSetting(key: string, fallback: string) {
 
 export async function setSetting(key: string, value: string) {
   const db = await getDatabase();
+  const now = new Date().toISOString();
+  const dirty = isSyncedSettingKey(key) ? 1 : 0;
   await db.runAsync(
-    'INSERT INTO app_settings(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value',
+    'INSERT INTO app_settings(key,value,updated_at,dirty) VALUES(?,?,?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value, updated_at=excluded.updated_at, dirty=excluded.dirty',
     key,
     value,
+    now,
+    dirty,
   );
-  notifyDatabaseChanged();
+  notifyDatabaseChanged('local');
 }
 
 export const ONBOARDING_COMPLETED_KEY = 'onboardingCompleted';
@@ -385,16 +510,18 @@ export async function isOnboardingCompleted(): Promise<boolean> {
   if (flag?.value === 'false') return false;
 
   const [habitRow, settingRow] = await Promise.all([
-    db.getFirstAsync<{ id: string }>('SELECT id FROM habits LIMIT 1'),
+    db.getFirstAsync<{ id: string }>('SELECT id FROM habits WHERE deleted_at IS NULL LIMIT 1'),
     db.getFirstAsync<{ key: string }>(
       "SELECT key FROM app_settings WHERE key IN ('userName', 'mascot') LIMIT 1",
     ),
   ]);
   if (habitRow || settingRow) {
+    const now = new Date().toISOString();
     await db.runAsync(
-      'INSERT INTO app_settings(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value',
+      'INSERT INTO app_settings(key,value,updated_at,dirty) VALUES(?,?,?,0) ON CONFLICT(key) DO UPDATE SET value=excluded.value, updated_at=excluded.updated_at, dirty=0',
       ONBOARDING_COMPLETED_KEY,
       'true',
+      now,
     );
     return true;
   }
@@ -408,17 +535,20 @@ export async function completeOnboarding(input: {
 }) {
   const db = await getDatabase();
   const baseTime = Date.now();
+  const nowIso = new Date(baseTime).toISOString();
   const habits = input.habits ?? [];
   await db.withTransactionAsync(async () => {
     await db.runAsync(
-      'INSERT INTO app_settings(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value',
+      'INSERT INTO app_settings(key,value,updated_at,dirty) VALUES(?,?,?,1) ON CONFLICT(key) DO UPDATE SET value=excluded.value, updated_at=excluded.updated_at, dirty=1',
       'userName',
       input.userName.trim(),
+      nowIso,
     );
     await db.runAsync(
-      'INSERT INTO app_settings(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value',
+      'INSERT INTO app_settings(key,value,updated_at,dirty) VALUES(?,?,?,1) ON CONFLICT(key) DO UPDATE SET value=excluded.value, updated_at=excluded.updated_at, dirty=1',
       'mascot',
       input.mascotId,
+      nowIso,
     );
 
     for (let i = 0; i < habits.length; i += 1) {
@@ -429,13 +559,15 @@ export async function completeOnboarding(input: {
       const rawCount = habit.target_count ?? 1;
       const targetCount = Math.min(getMaxTargetCount(period), Math.max(1, Math.round(rawCount)));
       const legacyWeekly = Math.min(7, Math.max(1, targetCount));
+      const createdAt = new Date(baseTime + i).toISOString();
       await db.runAsync(
-        'INSERT INTO habits(id,title,description,color,created_at,target_per_week,target_count,target_period) VALUES(?,?,?,?,?,?,?,?)',
+        'INSERT INTO habits(id,title,description,color,created_at,updated_at,deleted_at,dirty,target_per_week,target_count,target_period) VALUES(?,?,?,?,?,?,NULL,1,?,?,?)',
         id(),
         title,
         (habit.description ?? '').trim(),
         habit.color,
-        new Date(baseTime + i).toISOString(),
+        createdAt,
+        createdAt,
         legacyWeekly,
         targetCount,
         period,
@@ -443,18 +575,39 @@ export async function completeOnboarding(input: {
     }
 
     await db.runAsync(
-      'INSERT INTO app_settings(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value',
+      'INSERT INTO app_settings(key,value,updated_at,dirty) VALUES(?,?,?,0) ON CONFLICT(key) DO UPDATE SET value=excluded.value, updated_at=excluded.updated_at, dirty=0',
       ONBOARDING_COMPLETED_KEY,
       'true',
+      nowIso,
     );
   });
-  notifyDatabaseChanged();
+  notifyDatabaseChanged('local');
+}
+
+export async function getPendingSyncCount(): Promise<number> {
+  const db = await getDatabase();
+  const [habitsRow, checkInsRow, notesRow, settingsRow] = await Promise.all([
+    db.getFirstAsync<{ count: number }>('SELECT COUNT(*) AS count FROM habits WHERE dirty = 1'),
+    db.getFirstAsync<{ count: number }>('SELECT COUNT(*) AS count FROM check_ins WHERE dirty = 1'),
+    db.getFirstAsync<{ count: number }>('SELECT COUNT(*) AS count FROM notes WHERE dirty = 1'),
+    db.getFirstAsync<{ count: number }>(
+      "SELECT COUNT(*) AS count FROM app_settings WHERE dirty = 1 AND key IN ('userName', 'mascot', 'weekStart', 'appearance')",
+    ),
+  ]);
+  return (
+    (habitsRow?.count ?? 0) +
+    (checkInsRow?.count ?? 0) +
+    (notesRow?.count ?? 0) +
+    (settingsRow?.count ?? 0)
+  );
 }
 
 export async function resetDatabase() {
   const db = await getDatabase();
   await db.withTransactionAsync(async () => {
-    await db.execAsync('DELETE FROM check_ins; DELETE FROM habits; DELETE FROM notes; DELETE FROM app_settings;');
+    await db.execAsync(
+      'DELETE FROM check_ins; DELETE FROM habits; DELETE FROM notes; DELETE FROM app_settings; DELETE FROM sync_state;',
+    );
   });
-  notifyDatabaseChanged();
+  notifyDatabaseChanged('reset');
 }

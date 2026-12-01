@@ -3,7 +3,7 @@ import { Platform } from 'react-native';
 
 let databasePromise: Promise<SQLiteDatabase> | undefined;
 
-const DB_VERSION = 8;
+const DB_VERSION = 9;
 
 export function getDatabase() {
   databasePromise ??= openDatabaseAsync('habits.db').then(async (db) => {
@@ -23,6 +23,9 @@ export function getDatabase() {
               description TEXT NOT NULL DEFAULT '',
               color TEXT NOT NULL,
               created_at TEXT NOT NULL,
+              updated_at TEXT NOT NULL DEFAULT '',
+              deleted_at TEXT,
+              dirty INTEGER NOT NULL DEFAULT 1 CHECK(dirty IN (0,1)),
               archived INTEGER NOT NULL DEFAULT 0 CHECK(archived IN (0,1)),
               target_per_week INTEGER NOT NULL DEFAULT 3 CHECK(target_per_week BETWEEN 1 AND 7),
               target_count INTEGER NOT NULL DEFAULT 3 CHECK(target_count >= 1),
@@ -36,11 +39,16 @@ export function getDatabase() {
               id TEXT PRIMARY KEY NOT NULL,
               habit_id TEXT NOT NULL REFERENCES habits(id) ON DELETE CASCADE,
               completed_at TEXT NOT NULL,
-              date TEXT NOT NULL
+              date TEXT NOT NULL,
+              updated_at TEXT NOT NULL DEFAULT '',
+              deleted_at TEXT,
+              dirty INTEGER NOT NULL DEFAULT 1 CHECK(dirty IN (0,1))
             );
             CREATE TABLE IF NOT EXISTS app_settings (
               key TEXT PRIMARY KEY NOT NULL,
-              value TEXT NOT NULL
+              value TEXT NOT NULL,
+              updated_at TEXT NOT NULL DEFAULT '',
+              dirty INTEGER NOT NULL DEFAULT 0 CHECK(dirty IN (0,1))
             );
             CREATE TABLE IF NOT EXISTS notes (
               id TEXT PRIMARY KEY NOT NULL,
@@ -48,7 +56,13 @@ export function getDatabase() {
               body TEXT NOT NULL,
               color TEXT NOT NULL DEFAULT '',
               created_at TEXT NOT NULL,
-              updated_at TEXT NOT NULL
+              updated_at TEXT NOT NULL,
+              deleted_at TEXT,
+              dirty INTEGER NOT NULL DEFAULT 1 CHECK(dirty IN (0,1))
+            );
+            CREATE TABLE IF NOT EXISTS sync_state (
+              key TEXT PRIMARY KEY NOT NULL,
+              value TEXT NOT NULL
             );
           `);
 
@@ -75,6 +89,15 @@ export function getDatabase() {
           if (!habitColumns.some((column) => column.name === 'reminder_weekdays')) {
             await db.execAsync("ALTER TABLE habits ADD COLUMN reminder_weekdays TEXT NOT NULL DEFAULT '';");
           }
+          if (!habitColumns.some((column) => column.name === 'updated_at')) {
+            await db.execAsync("ALTER TABLE habits ADD COLUMN updated_at TEXT NOT NULL DEFAULT '';");
+          }
+          if (!habitColumns.some((column) => column.name === 'deleted_at')) {
+            await db.execAsync('ALTER TABLE habits ADD COLUMN deleted_at TEXT;');
+          }
+          if (!habitColumns.some((column) => column.name === 'dirty')) {
+            await db.execAsync('ALTER TABLE habits ADD COLUMN dirty INTEGER NOT NULL DEFAULT 1 CHECK(dirty IN (0,1));');
+          }
 
           const checkInIndexes = await db.getAllAsync<{ name: string; unique: number }>("PRAGMA index_list('check_ins')");
           if (checkInIndexes.some((index) => index.unique === 1)) {
@@ -83,22 +106,71 @@ export function getDatabase() {
                 id TEXT PRIMARY KEY NOT NULL,
                 habit_id TEXT NOT NULL REFERENCES habits(id) ON DELETE CASCADE,
                 completed_at TEXT NOT NULL,
-                date TEXT NOT NULL
+                date TEXT NOT NULL,
+                updated_at TEXT NOT NULL DEFAULT '',
+                deleted_at TEXT,
+                dirty INTEGER NOT NULL DEFAULT 1 CHECK(dirty IN (0,1))
               );
-              INSERT INTO check_ins_new(id, habit_id, completed_at, date)
-              SELECT id, habit_id, completed_at, date FROM check_ins;
+              INSERT INTO check_ins_new(id, habit_id, completed_at, date, updated_at, dirty)
+              SELECT id, habit_id, completed_at, date, completed_at, 1 FROM check_ins;
               DROP TABLE check_ins;
               ALTER TABLE check_ins_new RENAME TO check_ins;
             `);
           }
 
+          const checkInColumns = await db.getAllAsync<{ name: string }>('PRAGMA table_info(check_ins)');
+          if (!checkInColumns.some((column) => column.name === 'updated_at')) {
+            await db.execAsync("ALTER TABLE check_ins ADD COLUMN updated_at TEXT NOT NULL DEFAULT '';");
+          }
+          if (!checkInColumns.some((column) => column.name === 'deleted_at')) {
+            await db.execAsync('ALTER TABLE check_ins ADD COLUMN deleted_at TEXT;');
+          }
+          if (!checkInColumns.some((column) => column.name === 'dirty')) {
+            await db.execAsync('ALTER TABLE check_ins ADD COLUMN dirty INTEGER NOT NULL DEFAULT 1 CHECK(dirty IN (0,1));');
+          }
+
+          const noteColumns = await db.getAllAsync<{ name: string }>('PRAGMA table_info(notes)');
+          if (!noteColumns.some((column) => column.name === 'deleted_at')) {
+            await db.execAsync('ALTER TABLE notes ADD COLUMN deleted_at TEXT;');
+          }
+          if (!noteColumns.some((column) => column.name === 'dirty')) {
+            await db.execAsync('ALTER TABLE notes ADD COLUMN dirty INTEGER NOT NULL DEFAULT 1 CHECK(dirty IN (0,1));');
+          }
+
+          const settingsColumns = await db.getAllAsync<{ name: string }>('PRAGMA table_info(app_settings)');
+          if (!settingsColumns.some((column) => column.name === 'updated_at')) {
+            await db.execAsync("ALTER TABLE app_settings ADD COLUMN updated_at TEXT NOT NULL DEFAULT '';");
+          }
+          if (!settingsColumns.some((column) => column.name === 'dirty')) {
+            await db.execAsync('ALTER TABLE app_settings ADD COLUMN dirty INTEGER NOT NULL DEFAULT 0 CHECK(dirty IN (0,1));');
+          }
+
+          const nowIso = new Date().toISOString();
           await db.execAsync(`
             UPDATE habits SET target_count = 7 WHERE target_period = 'week' AND target_count > 7;
             UPDATE habits SET target_count = 31 WHERE target_period = 'month' AND target_count > 31;
+            UPDATE habits SET updated_at = created_at WHERE updated_at = '';
+            UPDATE check_ins SET updated_at = completed_at WHERE updated_at = '';
+          `);
+          await db.runAsync(
+            `UPDATE app_settings
+             SET updated_at = ?, dirty = 1
+             WHERE key IN ('userName', 'mascot', 'weekStart', 'appearance') AND updated_at = ''`,
+            nowIso,
+          );
+
+          await db.execAsync(`
+            CREATE INDEX IF NOT EXISTS habits_deleted ON habits(deleted_at);
+            CREATE INDEX IF NOT EXISTS habits_dirty ON habits(dirty) WHERE dirty = 1;
             CREATE INDEX IF NOT EXISTS check_ins_habit_date ON check_ins(habit_id,date);
             CREATE INDEX IF NOT EXISTS check_ins_habit_completed ON check_ins(habit_id,completed_at DESC);
             CREATE INDEX IF NOT EXISTS check_ins_date ON check_ins(date);
+            CREATE INDEX IF NOT EXISTS check_ins_deleted ON check_ins(deleted_at);
+            CREATE INDEX IF NOT EXISTS check_ins_dirty ON check_ins(dirty) WHERE dirty = 1;
             CREATE INDEX IF NOT EXISTS notes_updated_at ON notes(updated_at DESC);
+            CREATE INDEX IF NOT EXISTS notes_deleted ON notes(deleted_at);
+            CREATE INDEX IF NOT EXISTS notes_dirty ON notes(dirty) WHERE dirty = 1;
+            CREATE INDEX IF NOT EXISTS app_settings_dirty ON app_settings(dirty) WHERE dirty = 1;
             PRAGMA user_version = ${DB_VERSION};
           `);
         });

@@ -2,7 +2,7 @@ import { HabitCard } from '@/components/habit-card';
 import { NoteSheetModal } from '@/components/note-sheet-modal';
 import { getDailyMotivation } from '@/constants/daily-motivations';
 import { DEFAULT_MASCOT_ID, DEFAULT_USER_NAME, getMascot } from '@/constants/mascots';
-import { CheckIn, Habit, Note, getSetting, listCheckIns, listHabits, listNotes } from '@/db/habits';
+import { CheckIn, Habit, Note, getSetting, listCheckIns, listHabits, listNotes, onDatabaseMutation } from '@/db/habits';
 import { getNoteTintedStyle, type AppThemePalette } from '@/theme/colors';
 import { fonts } from '@/theme/fonts';
 import { useAppTheme } from '@/theme/theme-provider';
@@ -117,6 +117,14 @@ export default function Home() {
   }, []);
 
   useFocusEffect(useCallback(() => { syncToday(); void load(); }, [load, syncToday]));
+
+  useEffect(() => {
+    return onDatabaseMutation((source) => {
+      if (source === 'sync' || source === 'reset') {
+        void load();
+      }
+    });
+  }, [load]);
 
   const dailyMotivation = useMemo(
     () => getDailyMotivation(new Date(`${today}T12:00:00`)),

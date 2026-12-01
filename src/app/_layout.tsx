@@ -8,6 +8,8 @@ import { Geist_400Regular } from '@expo-google-fonts/geist/400Regular';
 import { Geist_500Medium } from '@expo-google-fonts/geist/500Medium';
 import { Geist_600SemiBold } from '@expo-google-fonts/geist/600SemiBold';
 import { Geist_700Bold } from '@expo-google-fonts/geist/700Bold';
+import { AuthProvider } from '@/auth/auth-provider';
+import { AccountSwitchModal } from '@/components/account-switch-modal';
 import { DEFAULT_MASCOT_ID } from '@/constants/mascots';
 import { getDatabase } from '@/db/database';
 import { getSetting, isOnboardingCompleted, onDatabaseMutation } from '@/db/habits';
@@ -200,6 +202,7 @@ function RootNavigator() {
           />
         </Stack.Protected>
       </Stack>
+      <AccountSwitchModal />
     </GestureHandlerRootView>
   );
 }
@@ -207,7 +210,9 @@ function RootNavigator() {
 export default function RootLayout() {
   return (
     <ThemeProvider>
-      <RootNavigator />
+      <AuthProvider>
+        <RootNavigator />
+      </AuthProvider>
     </ThemeProvider>
   );
 }

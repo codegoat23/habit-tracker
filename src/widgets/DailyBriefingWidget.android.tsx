@@ -120,10 +120,7 @@ const DailyBriefingWidget = (
                   source={{ uri: props.mascotUri }}
                   contentScale="fit"
                   contentDescription={props.mascotLabel}
-                  modifiers={[
-                    size(smallMascotSize, smallMascotSize),
-                    cornerRadius(Math.ceil(smallMascotSize / 2)),
-                  ]}
+                  modifiers={[size(smallMascotSize, smallMascotSize)]}
                 />
               ) : (
                 <Box
@@ -298,10 +295,7 @@ const DailyBriefingWidget = (
                   source={{ uri: props.mascotUri }}
                   contentScale="fit"
                   contentDescription={props.mascotLabel}
-                  modifiers={[
-                    size(medMascotSize, medMascotSize),
-                    cornerRadius(Math.ceil(medMascotSize / 2)),
-                  ]}
+                  modifiers={[size(medMascotSize, medMascotSize)]}
                 />
               ) : (
                 <Box
@@ -518,10 +512,7 @@ const DailyBriefingWidget = (
                   source={{ uri: props.mascotUri }}
                   contentScale="fit"
                   contentDescription={props.mascotLabel}
-                  modifiers={[
-                    size(mascotSize, mascotSize),
-                    cornerRadius(Math.ceil(mascotSize / 2)),
-                  ]}
+                  modifiers={[size(mascotSize, mascotSize)]}
                 />
               ) : (
                 <Box
@@ -564,10 +555,7 @@ const DailyBriefingWidget = (
                     source={{ uri: props.mascotUri }}
                     contentScale="fit"
                     contentDescription={props.mascotLabel}
-                    modifiers={[
-                      size(mascotSize, mascotSize),
-                      cornerRadius(Math.ceil(mascotSize / 2)),
-                    ]}
+                    modifiers={[size(mascotSize, mascotSize)]}
                   />
                 ) : (
                   <Box

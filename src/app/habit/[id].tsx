@@ -1,4 +1,4 @@
-import { CheckIn, Habit, getHabit, getSetting, listCheckIns } from '@/db/habits';
+import { CheckIn, Habit, getHabit, getSetting, listCheckIns, onDatabaseMutation } from '@/db/habits';
 import {
   getReadableAccent,
   getTintedCardStyle,
@@ -204,6 +204,14 @@ export default function HabitDetail() {
       backSubscription.remove();
     };
   }, [closeDetail, load]));
+
+  useEffect(() => {
+    return onDatabaseMutation((source) => {
+      if (source === 'sync' || source === 'reset') {
+        void load();
+      }
+    });
+  }, [load]);
 
   const metrics = useMemo(() => {
     const streakInfo = computeHabitStreak(habit, logs);

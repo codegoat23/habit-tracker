@@ -1,4 +1,4 @@
-import { CheckIn, Habit, listCheckInsBetween, listHabits } from '@/db/habits';
+import { CheckIn, Habit, listCheckInsBetween, listHabits, onDatabaseMutation } from '@/db/habits';
 import type { AppThemePalette } from '@/theme/colors';
 import { fonts } from '@/theme/fonts';
 import { useAppTheme } from '@/theme/theme-provider';
@@ -6,7 +6,7 @@ import { getDailyCompletionContribution } from '@/utils/habit-progress';
 import { haptics } from '@/utils/haptics';
 import Feather from '@expo/vector-icons/Feather';
 import { router, useFocusEffect } from 'expo-router';
-import React, { useCallback, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, Modal, Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Svg, { Circle, Defs, LinearGradient, Path, Stop } from 'react-native-svg';
@@ -112,6 +112,14 @@ export default function Analysis() {
     }
   }, [range, previousRange]);
   useFocusEffect(useCallback(() => { void load(); }, [load]));
+
+  useEffect(() => {
+    return onDatabaseMutation((source) => {
+      if (source === 'sync' || source === 'reset') {
+        void load();
+      }
+    });
+  }, [load]);
 
   const stats = useMemo(() => {
     const activeDays = elapsedDays(range);

@@ -14,6 +14,8 @@ import {
 import Feather from '@expo/vector-icons/Feather';
 import Animated, { FadeInLeft, FadeInRight } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useAuth } from '@/auth/auth-provider';
+import { AuthModal } from '@/components/auth-modal';
 import {
   MascotStep,
   NameStep,
@@ -22,7 +24,13 @@ import {
   WidgetStep,
 } from '@/components/onboarding/onboarding-steps';
 import { DEFAULT_MASCOT_ID, DEFAULT_USER_NAME } from '@/constants/mascots';
-import { completeOnboarding } from '@/db/habits';
+import {
+  completeOnboarding,
+  getSetting,
+  ONBOARDING_COMPLETED_KEY,
+  setSetting,
+} from '@/db/habits';
+import { getLocalDataSummary } from '@/sync/sync-engine';
 import type { AppThemePalette } from '@/theme/colors';
 import { fonts } from '@/theme/fonts';
 import { useAppTheme } from '@/theme/theme-provider';
@@ -36,12 +44,15 @@ export default function OnboardingScreen() {
   const insets = useSafeAreaInsets();
   const { palette } = useAppTheme();
   const styles = useMemo(() => createStyles(palette), [palette]);
+  const { isConfigured: supabaseConfigured, user, syncNow } = useAuth();
 
   const [step, setStep] = useState(0);
   const [direction, setDirection] = useState<'forward' | 'back'>('forward');
   const [name, setName] = useState('');
   const [mascotId, setMascotId] = useState(DEFAULT_MASCOT_ID);
   const [saving, setSaving] = useState(false);
+  const [authModalOpen, setAuthModalOpen] = useState(false);
+  const [restoringAccount, setRestoringAccount] = useState(false);
   const [keyboardHeight, setKeyboardHeight] = useState(0);
 
   useEffect(() => {
@@ -103,6 +114,25 @@ export default function OnboardingScreen() {
       haptics.error();
       Alert.alert('Could not finish setup', String(cause));
       setSaving(false);
+    }
+  };
+
+  const handleAuthenticated = async () => {
+    setRestoringAccount(true);
+    try {
+      await syncNow();
+      const summary = await getLocalDataSummary();
+      if (summary.hasAnyData) {
+        await setSetting(ONBOARDING_COMPLETED_KEY, 'true');
+        const storedMascot = await getSetting('mascot', DEFAULT_MASCOT_ID);
+        void syncAppIconWithMascot(storedMascot).catch(() => {});
+        void syncAllWidgets().catch(() => {});
+        return;
+      }
+      setDirection('forward');
+      setStep(1);
+    } finally {
+      setRestoringAccount(false);
     }
   };
 
@@ -242,17 +272,17 @@ export default function OnboardingScreen() {
         <Pressable
           accessibilityRole="button"
           accessibilityLabel={ctaLabel}
-          accessibilityState={{ disabled: !canContinue || saving }}
-          disabled={!canContinue || saving}
+          accessibilityState={{ disabled: !canContinue || saving || restoringAccount }}
+          disabled={!canContinue || saving || restoringAccount}
           onPress={handlePrimaryPress}
           style={({ pressed }) => [
             styles.primaryButton,
             isFinalStep && styles.primaryButtonFinish,
-            (!canContinue || saving) && styles.primaryButtonDisabled,
-            pressed && canContinue && !saving && styles.pressed,
+            (!canContinue || saving || restoringAccount) && styles.primaryButtonDisabled,
+            pressed && canContinue && !saving && !restoringAccount && styles.pressed,
           ]}
         >
-          {saving ? (
+          {saving || restoringAccount ? (
             <ActivityIndicator color={isFinalStep ? '#111111' : palette.primaryButtonText} />
           ) : (
             <Text style={[styles.primaryButtonText, isFinalStep && styles.primaryButtonFinishText]}>
@@ -260,7 +290,32 @@ export default function OnboardingScreen() {
             </Text>
           )}
         </Pressable>
+
+        {step === 0 && supabaseConfigured && !user ? (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Already have an account? Sign in"
+            disabled={saving || restoringAccount}
+            onPress={() => {
+              haptics.light();
+              setAuthModalOpen(true);
+            }}
+            style={({ pressed }) => [styles.signInLinkButton, pressed && styles.pressed]}
+          >
+            <Text style={styles.signInLinkText}>
+              Already have an account? <Text style={styles.signInLinkAccent}>Sign in</Text>
+            </Text>
+          </Pressable>
+        ) : null}
       </View>
+
+      <AuthModal
+        visible={authModalOpen}
+        initialMode="signin"
+        subtitle="Sign in to restore your synced habits, check-ins, notes, and preferences."
+        onClose={() => setAuthModalOpen(false)}
+        onAuthenticated={handleAuthenticated}
+      />
     </View>
   );
 }
@@ -358,6 +413,21 @@ function createStyles(palette: AppThemePalette) {
     },
     primaryButtonFinishText: {
       color: '#111111',
+    },
+    signInLinkButton: {
+      marginTop: 12,
+      paddingVertical: 6,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    signInLinkText: {
+      color: palette.textMuted,
+      fontSize: 14,
+      fontFamily: fonts.regular,
+    },
+    signInLinkAccent: {
+      color: palette.textPrimary,
+      fontFamily: fonts.semibold,
     },
     pressed: {
       opacity: 0.74,

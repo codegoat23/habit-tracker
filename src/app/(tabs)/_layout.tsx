@@ -1,7 +1,10 @@
 import { Easing } from 'react-native';
 import { Tabs } from 'expo-router';
 import type { BottomTabNavigationOptions } from 'expo-router/tabs';
-import Ionicons from '@expo/vector-icons/Ionicons';
+import { Chart } from 'reicon-react-native/icons/Chart';
+import { Home } from 'reicon-react-native/icons/Home';
+import { Settings } from 'reicon-react-native/icons/Settings';
+import { Widget } from 'reicon-react-native/icons/Widget';
 import { useReducedMotion } from 'react-native-reanimated';
 import { FloatingTabBar } from '@/components/floating-tab-bar';
 import { useAppTheme } from '@/theme/theme-provider';
@@ -62,8 +65,12 @@ export default function TabsLayout() {
         name="index"
         options={{
           title: 'Home',
-          tabBarIcon: ({ color, size }) => (
-            <Ionicons name="home" color={String(color)} size={size} />
+          tabBarIcon: ({ color, size, focused }) => (
+            <Home
+              color={String(color)}
+              size={size}
+              weight={focused ? 'Filled' : 'Outline'}
+            />
           ),
         }}
       />
@@ -71,8 +78,12 @@ export default function TabsLayout() {
         name="habits"
         options={{
           title: 'Habits',
-          tabBarIcon: ({ color, size }) => (
-            <Ionicons name="grid" color={String(color)} size={size} />
+          tabBarIcon: ({ color, size, focused }) => (
+            <Widget
+              color={String(color)}
+              size={size}
+              weight={focused ? 'Filled' : 'Outline'}
+            />
           ),
         }}
       />
@@ -80,8 +91,12 @@ export default function TabsLayout() {
         name="analysis"
         options={{
           title: 'Analysis',
-          tabBarIcon: ({ color, size }) => (
-            <Ionicons name="stats-chart" color={String(color)} size={size} />
+          tabBarIcon: ({ color, size, focused }) => (
+            <Chart
+              color={String(color)}
+              size={size}
+              weight={focused ? 'Filled' : 'Outline'}
+            />
           ),
         }}
       />
@@ -89,8 +104,12 @@ export default function TabsLayout() {
         name="settings"
         options={{
           title: 'Settings',
-          tabBarIcon: ({ color, size }) => (
-            <Ionicons name="settings" color={String(color)} size={size} />
+          tabBarIcon: ({ color, size, focused }) => (
+            <Settings
+              color={String(color)}
+              size={size}
+              weight={focused ? 'Filled' : 'Outline'}
+            />
           ),
         }}
       />
